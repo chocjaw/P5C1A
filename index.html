@@ -73,6 +73,7 @@ const DEFAULT=DATA.map(q=>q.slice());
 try{const sv=JSON.parse(localStorage.getItem("hz"));if(Array.isArray(sv)&&sv.length&&sv.every(q=>Array.isArray(q)&&q.length===5))DATA=sv}catch(e){}
 const COL=["#ffadad","#ffd6a5","#fdffb6","#caffbf","#9bf6ff","#bdb2ff","#ffc6ff"];
 const $=id=>document.getElementById(id);
+const FONT=getComputedStyle(document.documentElement).getPropertyValue("--f")||"KaiTi,serif";
 const cv=$("c"),g=cv.getContext("2d"),vid=$("v");
 let W,H;const rs=()=>{W=cv.width=innerWidth;H=cv.height=innerHeight};rs();addEventListener("resize",rs);
 const SIZE=()=>Math.max(62,Math.min(86,W/15)),BAR=84;
@@ -173,15 +174,14 @@ function readHand(){
 
 // ---- 绘制 ----
 const clouds=[{x:.2,y:.2,s:1,v:.15},{x:.6,y:.3,s:1.3,v:.1},{x:.85,y:.18,s:.8,v:.2}];
-function bg(){
-  const gr=g.createLinearGradient(0,0,0,H);gr.addColorStop(0,"#74c0fc");gr.addColorStop(.7,"#d0ebff");g.fillStyle=gr;g.fillRect(0,0,W,H);
-  g.fillStyle="#ffd43b";g.beginPath();g.arc(W*.07,H*.27,46,0,7);g.fill();
-  g.fillStyle="#ffffffe6";
+let L1,L2,LW=0,LH=0;
+function layers(){L1=document.createElement("canvas");L2=document.createElement("canvas");L1.width=L2.width=W;L1.height=L2.height=H;LW=W;LH=H;
+  const a=L1.getContext("2d"),b=L2.getContext("2d"),gr=a.createLinearGradient(0,0,0,H);gr.addColorStop(0,"#74c0fc");gr.addColorStop(.7,"#d0ebff");a.fillStyle=gr;a.fillRect(0,0,W,H);a.fillStyle="#ffd43b";a.beginPath();a.arc(W*.07,H*.27,46,0,7);a.fill();
+  b.fillStyle="#8ce99a";b.beginPath();b.ellipse(W*.25,H*.95,W*.5,H*.3,0,0,7);b.fill();b.fillStyle="#69db7c";b.beginPath();b.ellipse(W*.8,H*.98,W*.55,H*.28,0,0,7);b.fill();
+  [[.06,.8],[.93,.78],[.2,.86]].forEach(([p,q])=>{const x=p*W,y=q*H;b.fillStyle="#8d5524";b.fillRect(x-7,y,14,40);b.fillStyle="#2f9e44";[0,-28,-54].forEach((o,i)=>{b.beginPath();b.moveTo(x,y+o-40);b.lineTo(x-42+i*8,y+o+8);b.lineTo(x+42-i*8,y+o+8);b.fill()})})}
+function bg(){if(LW!==W||LH!==H)layers();g.drawImage(L1,0,0);g.fillStyle="#ffffffe6";
   for(const c of clouds){c.x+=c.v/W*2;if(c.x>1.15)c.x=-.15;const x=c.x*W,y=c.y*H,s=c.s*30;[[0,0,1.6],[1.3,.2,1.2],[-1.3,.25,1.1],[.4,-.5,1.1]].forEach(a=>{g.beginPath();g.ellipse(x+a[0]*s,y+a[1]*s,s*a[2],s*.8,0,0,7);g.fill()})}
-  g.fillStyle="#8ce99a";g.beginPath();g.ellipse(W*.25,H*.95,W*.5,H*.3,0,0,7);g.fill();
-  g.fillStyle="#69db7c";g.beginPath();g.ellipse(W*.8,H*.98,W*.55,H*.28,0,0,7);g.fill();
-  [[.06,.8],[.93,.78],[.2,.86]].forEach(([a,b])=>{const x=a*W,y=b*H;g.fillStyle="#8d5524";g.fillRect(x-7,y,14,40);g.fillStyle="#2f9e44";[0,-28,-54].forEach((o,i)=>{g.beginPath();g.moveTo(x,y+o-40);g.lineTo(x-42+i*8,y+o+8);g.lineTo(x+42-i*8,y+o+8);g.fill()})});
-}
+  g.drawImage(L2,0,0)}
 function tent(near){
   const t=tentGeo(),w=wiggle>0?Math.sin(wiggle)*.05:0;g.save();g.translate(t.x,t.base);g.rotate(w);
   if(near){g.fillStyle="#ffe06666";g.beginPath();g.arc(0,-t.s*.4,t.s*.85,0,7);g.fill()}
@@ -203,11 +203,11 @@ function card(c,s,lift){
   g.save();if(lift){g.shadowColor="#0006";g.shadowBlur=22;g.shadowOffsetY=10;s*=1.15}
   g.fillStyle=c.col;g.beginPath();g.roundRect(c.x-s*.6,c.y-s*.6,s*1.2,s*1.2,s*.24);g.fill();
   g.shadowColor="transparent";g.lineWidth=c.hint?8:4;g.strokeStyle=c.hint?"#fab005":"#fff";g.stroke();
-  g.fillStyle="#3b2a1a";g.font=`bold ${s}px ${getComputedStyle(document.documentElement).getPropertyValue("--f")}`;g.textAlign="center";g.textBaseline="middle";g.fillText(c.ch,c.x,c.y+s*.05);g.restore();
+  g.fillStyle="#3b2a1a";g.font=`bold ${s}px ${FONT}`;g.textAlign="center";g.textBaseline="middle";g.fillText(c.ch,c.x,c.y+s*.05);g.restore();
 }
 function loop(){
   readHand();
-  cx+=(tx-cx)*.5;cy+=(ty-cy)*.5;
+  cx+=(tx-cx)*.6;cy+=(ty-cy)*.6;
   const closed=handOn?handClosed:mouseDown;
   if(closed&&!held)pick(cx,cy);
   if(!closed&&wasClosed)drop(cx,cy);
@@ -238,7 +238,7 @@ $("go").onclick=async()=>{
   ac=new (window.AudioContext||window.webkitAudioContext)();if(!mTimer)music();
   $("go").disabled=true;$("go").textContent="请稍等…";
   let err="";
-  try{const st=await navigator.mediaDevices.getUserMedia({video:{width:1280,height:720}});vid.srcObject=st;await vid.play();vid.style.display="block"}
+  try{const st=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480,frameRate:30}});vid.srcObject=st;await vid.play();vid.style.display="block"}
   catch(e){err="无法使用摄像头，请检查权限，或用鼠标玩。"}
   if(!err){try{
     const fs=await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
@@ -276,27 +276,37 @@ function openEdit(){
   $P.classList.remove("hide");
   $("eOk").onclick=()=>{const r=parse($("ta").value);if(typeof r==="string"){$("err").textContent=r;return}DATA=r;try{localStorage.setItem("hz",JSON.stringify(DATA))}catch(e){}closeP()};
   $("eRs").onclick=()=>{DATA=DEFAULT.map(q=>q.slice());try{localStorage.removeItem("hz")}catch(e){}openEdit()}}
-async function recToggle(q,b){
+async function recToggle(q,b,out){
   if(b._mr){b._mr.stop();return}
-  try{const st=await navigator.mediaDevices.getUserMedia({audio:true}),mr=new MediaRecorder(st),ch=[];b._mr=mr;b.textContent="⏹ 停止";
-    mr.ondataavailable=e=>ch.push(e.data);
-    mr.onstop=()=>{st.getTracks().forEach(t=>t.stop());REC[key(q)]=URL.createObjectURL(new Blob(ch,{type:mr.mimeType}));b._mr=null;b.textContent="⏺ 重录";b.parentNode.querySelector(".pl").style.display="inline-block"};
-    mr.start();setTimeout(()=>{if(mr.state==="recording")mr.stop()},4000)}
-  catch(e){alert("无法使用麦克风，请检查权限。")}}
+  if(!navigator.mediaDevices||!window.MediaRecorder){out.textContent="这个浏览器不支持录音，请用最新版的 Chrome 或 Safari。";return}
+  try{
+    const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+    const mt=["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg"].find(t=>MediaRecorder.isTypeSupported(t)),mr=mt?new MediaRecorder(st,{mimeType:mt}):new MediaRecorder(st),ch=[],was=muted;
+    muted=true;b._mr=mr;b.textContent="⏹ 停止";let n=4;out.textContent="🔴 录音中… "+n;
+    const tk=setInterval(()=>{out.textContent="🔴 录音中… "+Math.max(0,--n)},1000);
+    mr.ondataavailable=e=>{if(e.data.size)ch.push(e.data)};
+    mr.onstop=()=>{clearInterval(tk);muted=was;st.getTracks().forEach(t=>t.stop());b._mr=null;b.textContent="⏺ 重录";
+      if(!ch.length){out.textContent="没有录到声音，请检查麦克风。";return}
+      REC[key(q)]=URL.createObjectURL(new Blob(ch,{type:mr.mimeType||mt||"audio/webm"}));
+      b.parentNode.querySelector(".pl").style.display="inline-block";out.textContent="✅ 已录好，按 ▶ 听听看";
+      new Audio(REC[key(q)]).play().catch(()=>{})};
+    mr.start(250);setTimeout(()=>{if(mr.state==="recording")mr.stop()},4000)
+  }catch(e){out.textContent=e.name==="NotAllowedError"?"麦克风被阻止了：请点网址栏左边的锁，把麦克风设为允许，再刷新页面。":e.name==="NotFoundError"?"找不到麦克风。":"无法录音（"+e.name+"）"}}
 function grade(q,out){
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!SR){out.textContent="这个浏览器不支持评分，请用 Chrome。";return}
-  const r=new SR();r.lang="zh-CN";r.maxAlternatives=5;out.textContent="🎧 请读：「"+q[4]+"」";
-  r.onresult=e=>{const t=[...e.results[0]].map(a=>a.transcript.replace(/[\s，。,.！？]/g,""));
+  if(!SR){out.textContent="这个浏览器不支持评分，请用电脑上的 Chrome 或 Edge。";return}
+  const r=new SR();r.lang="zh-CN";r.maxAlternatives=5;let got=0;out.textContent="🎧 请读：「"+q[4]+"」";
+  r.onresult=e=>{got=1;const t=[...e.results[0]].map(a=>a.transcript.replace(/[\s，。,.！？]/g,""));
     out.textContent=t.some(x=>x.includes(q[4]))?"⭐⭐⭐ 读得很准！":t.some(x=>[...q[4]].some(c=>x.includes(c)))?"⭐⭐ 接近了，再读清楚一点":"⭐ 再试一次（听到：“"+t[0]+"”）"};
-  r.onerror=()=>{out.textContent="没有听清楚，或无法连接，请再试一次。"};
-  r.start()}
+  r.onerror=e=>{got=1;out.textContent=e.error==="not-allowed"||e.error==="service-not-allowed"?"麦克风被阻止了，请在网址栏允许麦克风。":e.error==="no-speech"?"没有听到声音，请大声一点再试。":e.error==="network"?"需要连接网络才能评分。":"评分出错了（"+e.error+"），请再试一次。"};
+  r.onend=()=>{if(!got)out.textContent="没有听清楚，请再试一次。"};
+  try{r.start()}catch(e){out.textContent="请稍等一下再试。"}}
 function openRec(){
   $P.innerHTML=`<h1 style="font-size:34px">🎤 录音与评分</h1><p>⏺ 录下自己的声音，游戏里的「听一听」就会播放你的录音。<br>🎯 评分：读出词语，看电脑能不能听懂。</p><div id="rows" style="display:grid;gap:10px;width:min(700px,94vw)"></div><button id="rBack">返回</button>`;
   DATA.forEach(q=>{const d=document.createElement("div");d.style.cssText="display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#fff;border-radius:16px;padding:8px 14px;font-size:24px;text-align:left";
     d.innerHTML=`<b style="min-width:120px">${q[4]}的${q[0]}</b><button class="sm">${REC[key(q)]?"⏺ 重录":"⏺ 录音"}</button><button class="sm pl" style="display:${REC[key(q)]?"inline-block":"none"}">▶</button><button class="sm">🎯 评分</button><span style="font-size:20px;flex:1;min-width:140px"></span>`;
     const [a,pl,gr,out]=d.children.length?[...d.children].slice(1):[];
-    a.onclick=()=>recToggle(q,a);pl.onclick=()=>new Audio(REC[key(q)]).play();gr.onclick=()=>grade(q,out);
+    a.onclick=()=>recToggle(q,a,out);pl.onclick=()=>new Audio(REC[key(q)]).play();gr.onclick=()=>grade(q,out);
     $("rows").appendChild(d)});
   $P.classList.remove("hide");$("rBack").onclick=closeP}
 $("bEdit").onclick=openEdit;$("bRec").onclick=openRec;
