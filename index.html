@@ -29,6 +29,7 @@ button:active{transform:translateY(3px);box-shadow:0 1px 0 #d9480f}
 .screen{position:fixed;inset:0;background:linear-gradient(#8fd3ffee,#d3f9d8ee);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;text-align:center;padding:20px}
 .screen h1{font-size:clamp(34px,6vw,64px);line-height:1.35;margin:0;color:#e8590c;text-shadow:3px 3px 0 #fff}
 .screen p{font-size:22px;margin:0;max-width:680px;line-height:1.7}
+#end{bottom:84px}#found.alive .chip{cursor:pointer}
 .hide{display:none}
 </style>
 </head>
@@ -36,7 +37,7 @@ button:active{transform:translateY(3px);box-shadow:0 1px 0 #d9480f}
 <canvas id="c"></canvas>
 <video id="v" playsinline muted></video>
 <div id="top"><div id="prompt"></div>
-  <div id="right"><span id="timer"></span><span id="streak"></span><button class="sm" id="say">🔊 听一听</button><button class="sm" id="mus">🎵</button><span id="score">⭐ 0</span></div></div>
+  <div id="right"><span id="timer"></span><span id="streak"></span><button class="sm" id="home">🏠 首页</button><button class="sm" id="say">🔊 听一听</button><button class="sm" id="mus">🎵</button><span id="score">⭐ 0</span></div></div>
 <div id="msg"></div>
 <div id="found"><b>已找到：</b></div>
 
@@ -48,7 +49,8 @@ button:active{transform:translateY(3px);box-shadow:0 1px 0 #d9480f}
 </div>
 <div class="screen hide" id="end">
   <h1 id="final"></h1>
-  <button id="again">再玩一次</button>
+  <p>👇 点一点下面的汉字，听听发音</p>
+  <div style="display:flex;gap:16px;flex-wrap:wrap;justify-content:center"><button id="again">再玩一次</button><button id="homeEnd" style="background:#339af0;box-shadow:0 4px 0 #1864ab">🏠 返回首页</button></div>
 </div>
 
 <script type="module">
@@ -67,7 +69,12 @@ let ac,muted=false,mTimer;
 function tone(f,t,d,type,v=.25){if(!ac)return;const o=ac.createOscillator(),a=ac.createGain();o.type=type;o.frequency.value=f;a.gain.setValueAtTime(v,ac.currentTime+t);a.gain.exponentialRampToValueAtTime(.001,ac.currentTime+t+d);o.connect(a).connect(ac.destination);o.start(ac.currentTime+t);o.stop(ac.currentTime+t+d)}
 const okSound=()=>[523,659,784,1047].forEach((f,i)=>tone(f,i*.12,.25,"sine"));
 const noSound=()=>{tone(220,0,.25,"sawtooth",.18);tone(160,.2,.35,"sawtooth",.18)};
-function music(){const sc=[262,294,330,392,440,523,587];let k=2,n=0;mTimer=setInterval(()=>{if(muted)return;k=Math.max(0,Math.min(6,k+[-2,-1,-1,0,1,1,2][Math.random()*7|0]));tone(sc[k],0,.55,"triangle",.045);if(n%4===0)tone(sc[[0,2,4,3][(n/4)%4|0]]/2,0,1.3,"sine",.05);n++},380)}
+let NB;const noiseBuf=()=>NB||(()=>{NB=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);const d=NB.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;return NB})();
+function pop(t,du,v,fr,type="highpass"){const n=ac.createBufferSource(),f=ac.createBiquadFilter(),a=ac.createGain();n.buffer=noiseBuf();f.type=type;f.frequency.value=fr;a.gain.setValueAtTime(v,t);a.gain.exponentialRampToValueAtTime(.001,t+du);n.connect(f).connect(a).connect(ac.destination);n.start(t,Math.random()*.9,du+.01)}
+function music(){
+  const crackle=()=>{if(!muted)pop(ac.currentTime,.02+Math.random()*.05,.015+Math.random()*.03,2500+Math.random()*3000);setTimeout(crackle,40+Math.random()*350)};crackle();
+  const ch=[[262,330,392],[196,247,294],[220,262,330],[175,220,262]],pat=[0,1,2,1,0,2,1,2];let n=0;
+  mTimer=setInterval(()=>{if(muted)return;const c=ch[(n/8|0)%4];tone(c[pat[n%8]]*(n%8===0?.5:1),0,.4,"triangle",.03);if(n%8===0)tone(c[0]/2,0,1.2,"sine",.035);n++},190)}
 $("mus").onclick=()=>{muted=!muted;$("mus").textContent=muted?"🔇":"🎵"};
 
 // ---- 游戏状态 ----
@@ -77,7 +84,7 @@ const updScore=()=>{$("score").textContent=mode.team?`🔴${team[0]} : ${team[1]
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 function newGame(){
   score=0;round=0;streak=0;held=null;team=[0,0];bonus=0;gear=[];updScore();$("streak").style.display="none";
-  $("found").innerHTML="<b>已找到：</b>";
+  $("found").innerHTML="<b>已找到：</b>";$("found").classList.remove("alive");
   order=shuffle(DATA.map((_,i)=>i));
   const cols=5,rows=3,cells=shuffle([...Array(15).keys()]);
   chars=DATA.map((d,i)=>{const c=cells[i];return{ch:d[0],py:d[1],col:COL[i%7],
@@ -87,10 +94,12 @@ function newGame(){
   playing=true;nextRound();
 }
 function nextRound(){
+  if(!playing)return;
   if(round>=order.length){playing=false;
-    const B=score>=13?"🏆 金牌露营家":score>=10?"🥈 探险小能手":score>=6?"🥉 小露营员":"🌱 露营新手，继续加油";
+    const bn=score>=13?"金牌露营家":score>=10?"探险小能手":score>=6?"小露营员":"露营新手",B=(score>=13?"🏆 ":score>=10?"🥈 ":score>=6?"🥉 ":"🌱 ")+bn+(score>=6?"":"，继续加油");
     $("final").innerHTML=mode.team?`${team[0]>team[1]?"🔴 红队获胜！":team[1]>team[0]?"🔵 蓝队获胜！":"🤝 平局！"}<br>🔴${team[0]} : ${team[1]}🔵`:`${B}<br>你得了 ${score} / ${DATA.length} 分${bonus?`<br>⚡ 快速奖励 ${bonus}`:""}`;
-    $("end").classList.remove("hide");return}
+    $("end").classList.remove("hide");$("found").classList.add("alive");clap();
+    setTimeout(()=>speak(mode.team?(team[0]>team[1]?"红队获胜！恭喜红队！":team[1]>team[0]?"蓝队获胜！恭喜蓝队！":"平局！大家都很棒！"):`你得到了${bn}勋章！${score>=6?"你真棒。":"继续加油。"}`),900);return}
   target=DATA[order[round]];tries=0;tStart=performance.now();
   const who=mode.team?(round%2?'<span style="font-size:.4em;color:#fff;background:#1c7ed6;padding:2px 12px;border-radius:12px;margin-right:12px">🔵蓝队</span>':'<span style="font-size:.4em;color:#fff;background:#f03e3e;padding:2px 12px;border-radius:12px;margin-right:12px">🔴红队</span>'):"";
   $("prompt").innerHTML=who+(mode.listen?"🎧 听一听，找汉字":`<span class="h">${target[2]}</span>${target[1]}<span class="h">${target[3]}</span>`);
@@ -115,11 +124,11 @@ function drop(x,y){
   if(!overTent(x,y)){c.vx=(Math.random()-.5)*.8;c.vy=-.3;return}   // 没放进帐篷：不算
   const t=tentGeo();wiggle=30;
   if(c.ch===target[0]){
-    okSound();{const w=target[4]+"的"+target[0];setTimeout(()=>speak(w),800)}busy=performance.now()+1900;
+    okSound();busy=performance.now()+1900;
     const full=tries<3;if(full){score++;team[round%2]++;streak++;if(mode.timer&&tLeft>0&&tries===0)bonus++}else streak=0;
-    updScore();gear.push(GEAR[c.ch]);say(full?"你捉到了正确的汉字！":"你捉到了正确的汉字！（这题不加分）",true);
+    updScore();say(full?"你捉到了正确的汉字！":"你捉到了正确的汉字！（这题不加分）",true);
     burst(t.x,t.base-t.s*.5,50);chars=chars.filter(k=>k!==c);
-    const e=document.createElement("div");e.className="chip";e.style.background=c.col;e.innerHTML=`${c.ch}<small>${c.py}</small>`;$("found").appendChild(e);e.scrollIntoView();
+    const e=document.createElement("div");e.className="chip";e.style.background=c.col;e.innerHTML=`${c.ch}<small>${c.py}</small>`;$("found").appendChild(e);{const sp=target[4]+"的"+c.ch;e.onclick=()=>{if(playing)return;speak(sp);e.style.animation="none";void e.offsetWidth;e.style.animation="pop .5s"}}e.scrollIntoView();
     if(streak>=2){$("streak").style.display="inline";$("streak").textContent="🔥连续 "+streak}
     round++;setTimeout(nextRound,1900);
   }else{
@@ -175,6 +184,7 @@ function fire(){const t=tentGeo(),x=Math.max(70,t.x-t.s*1.3),k=.25+score/14*.9,f
   g.restore()}
 function gearDraw(){const t=tentGeo();g.font="40px sans-serif";g.textAlign="center";g.textBaseline="middle";gear.forEach((e,i)=>g.fillText(e,t.x+t.s*.95+(i%4)*50,t.base-14-((i/4)|0)*48))}
 function timerTick(){const el=$("timer");if(!mode.timer||!playing){el.textContent="";return}tLeft=Math.max(0,10-(performance.now()-tStart)/1000);el.textContent="⏱ "+Math.ceil(tLeft)}
+function clap(){const t0=ac.currentTime+.05;for(let i=0;i<45;i++)pop(t0+i*.07+Math.random()*.05,.07,.12+Math.random()*.1,900+Math.random()*1200,"bandpass")}
 function card(c,s,lift){
   g.save();if(lift){g.shadowColor="#0006";g.shadowBlur=22;g.shadowOffsetY=10;s*=1.15}
   g.fillStyle=c.col;g.beginPath();g.roundRect(c.x-s*.6,c.y-s*.6,s*1.2,s*1.2,s*.24);g.fill();
@@ -190,7 +200,7 @@ function loop(){
   wasClosed=closed;
   if(held){held.x=cx;held.y=cy}
   bg();const s=SIZE();
-  tent(held&&overTent(held.x,held.y));fire();gearDraw();timerTick();
+  tent(held&&overTent(held.x,held.y));fire();timerTick();
   for(const c of chars){if(c===held)continue;
     const k=Math.hypot(c.x-cx,c.y-cy)<s*1.6?.3:1;
     c.x+=c.vx*k;c.y+=c.vy*k;c.vx*=.995;c.vy*=.995;
@@ -209,6 +219,7 @@ function loop(){
 
 // ---- 启动 ----
 $("go").onclick=async()=>{
+  if(ac){newGame();return}
   ac=new (window.AudioContext||window.webkitAudioContext)();if(!mTimer)music();
   $("go").disabled=true;$("go").textContent="请稍等…";
   let err="";
@@ -221,6 +232,11 @@ $("go").onclick=async()=>{
   newGame();if(err)setTimeout(()=>say(err,false),300);
 };
 $("again").onclick=newGame;
+function home(){playing=false;held=null;try{speechSynthesis.cancel()}catch(e){}
+  $("end").classList.add("hide");$("start").classList.remove("hide");$("msg").className="";$("timer").textContent="";
+  $("found").classList.remove("alive");$("go").disabled=false;$("go").textContent="开始露营"}
+$("home").onclick=()=>{if(confirm("要返回首页吗？现在的成绩不会保存。"))home()};
+$("homeEnd").onclick=home;
 $("m1").onclick=()=>{mode.team^=1;$("m1").textContent=mode.team?"👥 两队比赛":"👤 单人"};
 $("m2").onclick=()=>{mode.listen^=1;$("m2").textContent=mode.listen?"👂 听声音":"👀 看拼音"};
 $("m3").onclick=()=>{mode.timer^=1;$("m3").textContent="⏱ 计时："+(mode.timer?"开":"关")};
