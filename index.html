@@ -262,7 +262,9 @@ addEventListener("keydown",e=>{const k=e.key.toLowerCase();
 const speak=t=>{try{const u=new SpeechSynthesisUtterance(t);u.lang="zh-CN";u.rate=.8;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}};
 $("say").onclick=()=>{if(target)playQ(target)};
 const $P=$("panel"),REC={},key=q=>q[4]+q[0];
-function playQ(q){const u=REC[key(q)];if(u)new Audio(u).play();else speak(q[4]+"的"+q[0])}
+let RC;const rctx=()=>{RC=RC||new (window.AudioContext||window.webkitAudioContext)();if(RC.state==="suspended")RC.resume();return RC};
+function playQ(q){const r=REC[key(q)];if(!r){speak(q[4]+"的"+q[0]);return}
+  const c=rctx(),src=c.createBufferSource(),gn=c.createGain();gn.gain.value=r.g;src.buffer=r.buf;src.connect(gn).connect(c.destination);src.start()}
 const closeP=()=>$P.classList.add("hide");
 function parse(t){const out=[],seen=new Set();
   for(const l of t.split(/\n/).map(x=>x.trim()).filter(Boolean)){const p=l.split(/[,，\s]+/);
@@ -285,28 +287,35 @@ async function recToggle(q,b,out){
     muted=true;b._mr=mr;b.textContent="⏹ 停止";let n=4;out.textContent="🔴 录音中… "+n;
     const tk=setInterval(()=>{out.textContent="🔴 录音中… "+Math.max(0,--n)},1000);
     mr.ondataavailable=e=>{if(e.data.size)ch.push(e.data)};
-    mr.onstop=()=>{clearInterval(tk);muted=was;st.getTracks().forEach(t=>t.stop());b._mr=null;b.textContent="⏺ 重录";
+    mr.onstop=async()=>{clearInterval(tk);muted=was;st.getTracks().forEach(t=>t.stop());b._mr=null;b.textContent="⏺ 重录";
       if(!ch.length){out.textContent="没有录到声音，请检查麦克风。";return}
-      REC[key(q)]=URL.createObjectURL(new Blob(ch,{type:mr.mimeType||mt||"audio/webm"}));
-      b.parentNode.querySelector(".pl").style.display="inline-block";out.textContent="✅ 已录好，按 ▶ 听听看";
-      new Audio(REC[key(q)]).play().catch(()=>{})};
+      try{const buf=await rctx().decodeAudioData(await new Blob(ch,{type:mr.mimeType||mt||"audio/webm"}).arrayBuffer());
+        let pk=0;const d=buf.getChannelData(0);for(let i=0;i<d.length;i++){const v=Math.abs(d[i]);if(v>pk)pk=v}
+        if(pk<.01){out.textContent="⚠️ 几乎没有声音，请检查麦克风是否选对、有没有静音，再录一次。";return}
+        REC[key(q)]={buf,g:Math.min(5,.7/pk)};
+        b.parentNode.querySelector(".pl").style.display="inline-block";out.textContent="✅ 已录好（音量 "+Math.round(pk*100)+"%），按 ▶ 听听看";playQ(q)}
+      catch(e){out.textContent="录音无法播放（"+e.name+"），请再录一次。"}};
     mr.start(250);setTimeout(()=>{if(mr.state==="recording")mr.stop()},4000)
   }catch(e){out.textContent=e.name==="NotAllowedError"?"麦克风被阻止了：请点网址栏左边的锁，把麦克风设为允许，再刷新页面。":e.name==="NotFoundError"?"找不到麦克风。":"无法录音（"+e.name+"）"}}
+let SRcur=null,SRout=null;
 function grade(q,out){
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR){out.textContent="这个浏览器不支持评分，请用电脑上的 Chrome 或 Edge。";return}
-  const r=new SR();r.lang="zh-CN";r.maxAlternatives=5;let got=0;out.textContent="🎧 请读：「"+q[4]+"」";
+  const prev=SRcur;if(prev){prev._skip=1;try{prev.abort()}catch(e){}SRout.textContent="";SRcur=null}
+  const r=new SR();SRcur=r;SRout=out;r.lang="zh-CN";r.maxAlternatives=5;let got=0;out.textContent="🎧 请读：「"+q[4]+"」";
+  const fin=()=>{if(SRcur===r)SRcur=null};
   r.onresult=e=>{got=1;const t=[...e.results[0]].map(a=>a.transcript.replace(/[\s，。,.！？]/g,""));
     out.textContent=t.some(x=>x.includes(q[4]))?"⭐⭐⭐ 读得很准！":t.some(x=>[...q[4]].some(c=>x.includes(c)))?"⭐⭐ 接近了，再读清楚一点":"⭐ 再试一次（听到：“"+t[0]+"”）"};
-  r.onerror=e=>{got=1;out.textContent=e.error==="not-allowed"||e.error==="service-not-allowed"?"麦克风被阻止了，请在网址栏允许麦克风。":e.error==="no-speech"?"没有听到声音，请大声一点再试。":e.error==="network"?"需要连接网络才能评分。":"评分出错了（"+e.error+"），请再试一次。"};
-  r.onend=()=>{if(!got)out.textContent="没有听清楚，请再试一次。"};
-  try{r.start()}catch(e){out.textContent="请稍等一下再试。"}}
+  r.onerror=e=>{if(r._skip)return;got=1;fin();out.textContent=e.error==="not-allowed"||e.error==="service-not-allowed"?"麦克风被阻止了，请在网址栏允许麦克风。":e.error==="no-speech"?"没有听到声音，请大声一点再试。":e.error==="network"?"需要连接网络才能评分。":e.error==="aborted"?"请再试一次。":"评分出错了（"+e.error+"），请再试一次。"};
+  r.onend=()=>{fin();if(!got&&!r._skip)out.textContent="没有听清楚，请再试一次。"};
+  setTimeout(()=>{if(r._skip)return;try{r.start()}catch(e){out.textContent="请稍等一下再试。"}},prev?400:0);
+  setTimeout(()=>{if(SRcur===r)try{r.stop()}catch(e){}},7000)}
 function openRec(){
   $P.innerHTML=`<h1 style="font-size:34px">🎤 录音与评分</h1><p>⏺ 录下自己的声音，游戏里的「听一听」就会播放你的录音。<br>🎯 评分：读出词语，看电脑能不能听懂。</p><div id="rows" style="display:grid;gap:10px;width:min(700px,94vw)"></div><button id="rBack">返回</button>`;
   DATA.forEach(q=>{const d=document.createElement("div");d.style.cssText="display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#fff;border-radius:16px;padding:8px 14px;font-size:24px;text-align:left";
     d.innerHTML=`<b style="min-width:120px">${q[4]}的${q[0]}</b><button class="sm">${REC[key(q)]?"⏺ 重录":"⏺ 录音"}</button><button class="sm pl" style="display:${REC[key(q)]?"inline-block":"none"}">▶</button><button class="sm">🎯 评分</button><span style="font-size:20px;flex:1;min-width:140px"></span>`;
     const [a,pl,gr,out]=d.children.length?[...d.children].slice(1):[];
-    a.onclick=()=>recToggle(q,a,out);pl.onclick=()=>new Audio(REC[key(q)]).play();gr.onclick=()=>grade(q,out);
+    a.onclick=()=>recToggle(q,a,out);pl.onclick=()=>playQ(q);gr.onclick=()=>grade(q,out);
     $("rows").appendChild(d)});
   $P.classList.remove("hide");$("rBack").onclick=closeP}
 $("bEdit").onclick=openEdit;$("bRec").onclick=openRec;
