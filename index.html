@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>到户外去 · 捉汉字</title>
+<style>
+:root{--f:"KaiTi","楷体","Kaiti SC","STKaiti","BiauKai","AR PL UKai CN",serif}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#8fd3ff;font-family:var(--f);color:#1b3a57}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+#v{position:fixed;right:14px;top:100px;width:160px;height:120px;object-fit:cover;transform:scaleX(-1);border:4px solid #fff;border-radius:16px;display:none;box-shadow:0 4px 12px #0003}
+#top{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 22px;background:#ffffffd9;box-shadow:0 3px 10px #0002}
+#prompt{font-size:clamp(34px,6vw,64px);font-weight:bold;display:flex;align-items:center;gap:14px;color:#e8590c}
+.blank{display:inline-block;width:1.05em;height:1.05em;border:4px dashed #1c7ed6;border-radius:12px}
+#right{display:flex;align-items:center;gap:12px;font-size:clamp(22px,3.5vw,36px)}
+#streak{color:#e8590c;display:none}
+button{font-family:var(--f);font-size:26px;padding:10px 28px;border:0;border-radius:16px;background:#ff922b;color:#fff;cursor:pointer;box-shadow:0 4px 0 #d9480f}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 #d9480f}
+.sm{font-size:22px;padding:6px 14px;background:#339af0;box-shadow:0 4px 0 #1864ab}
+#msg{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);font-size:clamp(28px,5vw,54px);padding:16px 34px;border-radius:26px;opacity:0;transition:opacity .25s;pointer-events:none;text-align:center;color:#fff;border:5px solid #fff}
+#msg.ok{background:#2f9e44}#msg.no{background:#f03e3e}#msg.show{opacity:.97}
+#found{position:fixed;left:0;right:0;bottom:0;height:84px;background:#fff8e1f2;border-top:5px solid #8d5524;display:flex;align-items:center;gap:10px;padding:0 16px;overflow-x:auto}
+#found b{font-size:24px;white-space:nowrap;color:#8d5524}
+.chip{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:58px;height:62px;border-radius:14px;color:#3b2a1a;font-size:34px;line-height:1;animation:pop .5s}
+.chip small{font-size:15px;margin-top:2px}
+@keyframes pop{0%{transform:scale(0)}70%{transform:scale(1.25)}100%{transform:scale(1)}}
+.screen{position:fixed;inset:0;background:linear-gradient(#8fd3ffee,#d3f9d8ee);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;text-align:center;padding:20px}
+.screen h1{font-size:clamp(34px,6vw,64px);line-height:1.35;margin:0;color:#e8590c;text-shadow:3px 3px 0 #fff}
+.screen p{font-size:22px;margin:0;max-width:680px;line-height:1.7}
+.hide{display:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<video id="v" playsinline muted></video>
+<div id="top"><div id="prompt"></div>
+  <div id="right"><span id="streak"></span><button class="sm" id="say">🔊 听一听</button><button class="sm" id="mus">🎵</button><span id="score">⭐ 0</span></div></div>
+<div id="msg"></div>
+<div id="found"><b>已找到：</b></div>
+
+<div class="screen" id="start">
+  <h1>五年级 第一课<br>生活看板《到户外去》</h1>
+  <p>⛺ 看拼音，找汉字！握拳抓住汉字，一直握着把它拖到帐篷上方，再张开手放进帐篷。没有摄像头也可以用鼠标拖动。</p>
+  <button id="go">开始露营</button>
+</div>
+<div class="screen hide" id="end">
+  <h1 id="final"></h1>
+  <button id="again">再玩一次</button>
+</div>
+
+<script type="module">
+import {HandLandmarker,FilesetResolver} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+const DATA=[["露","lù"],["营","yíng","露"],["探","tàn"],["集","jí"],["迎","yíng","欢"],["袜","wà"],["筒","tǒng"],["止","zhǐ"],["独","dú"],["禁","jìn"],["贵","guì"],["裤","kù"],["鞋","xié"],["单","dān"]];
+const COL=["#ffadad","#ffd6a5","#fdffb6","#caffbf","#9bf6ff","#bdb2ff","#ffc6ff"];
+const $=id=>document.getElementById(id);
+const cv=$("c"),g=cv.getContext("2d"),vid=$("v");
+let W,H;const rs=()=>{W=cv.width=innerWidth;H=cv.height=innerHeight};rs();addEventListener("resize",rs);
+const SIZE=()=>Math.max(78,Math.min(108,W/12)),BAR=84;
+const tentGeo=()=>{const s=Math.min(250,H*.3);return{x:W/2,base:H-BAR-8,s}};
+
+// ---- 声音与音乐 ----
+let ac,muted=false,mTimer;
+function tone(f,t,d,type,v=.25){if(!ac)return;const o=ac.createOscillator(),a=ac.createGain();o.type=type;o.frequency.value=f;a.gain.setValueAtTime(v,ac.currentTime+t);a.gain.exponentialRampToValueAtTime(.001,ac.currentTime+t+d);o.connect(a).connect(ac.destination);o.start(ac.currentTime+t);o.stop(ac.currentTime+t+d)}
+const okSound=()=>[523,659,784,1047].forEach((f,i)=>tone(f,i*.12,.25,"sine"));
+const noSound=()=>{tone(220,0,.25,"sawtooth",.18);tone(160,.2,.35,"sawtooth",.18)};
+function music(){const sc=[262,294,330,392,440,523,587];let k=2,n=0;mTimer=setInterval(()=>{if(muted)return;k=Math.max(0,Math.min(6,k+[-2,-1,-1,0,1,1,2][Math.random()*7|0]));tone(sc[k],0,.55,"triangle",.045);if(n%4===0)tone(sc[[0,2,4,3][(n/4)%4|0]]/2,0,1.3,"sine",.05);n++},380)}
+$("mus").onclick=()=>{muted=!muted;$("mus").textContent=muted?"🔇":"🎵"};
+
+// ---- 游戏状态 ----
+let chars=[],order=[],round=0,score=0,streak=0,tries=0,target=null,playing=false,held=null,wiggle=0;
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+function newGame(){
+  score=0;round=0;streak=0;held=null;$("score").textContent="⭐ 0";$("streak").style.display="none";
+  $("found").innerHTML="<b>已找到：</b>";
+  order=shuffle(DATA.map((_,i)=>i));
+  const cols=5,rows=3,cells=shuffle([...Array(15).keys()]);
+  chars=DATA.map((d,i)=>{const c=cells[i];return{ch:d[0],py:d[1],col:COL[i%7],
+    x:(c%cols+.5)*W/cols,y:H*.2+(((c/cols)|0)+.5)*(H*.42)/rows,
+    vx:(Math.random()-.5)*.8,vy:(Math.random()-.5)*.8,hint:false}});
+  $("start").classList.add("hide");$("end").classList.add("hide");
+  playing=true;nextRound();
+}
+function nextRound(){
+  if(round>=order.length){playing=false;$("final").innerHTML=`🎉 你捉到了 ${score} / ${DATA.length} 个汉字！<br>太棒了！`;$("end").classList.remove("hide");return}
+  target=DATA[order[round]];tries=0;
+  $("prompt").innerHTML=(target[2]?`<span>${target[2]}</span><span class="blank"></span>`:"")+`<span>${target[1]}</span>`;
+}
+let mt;function say(t,ok){const m=$("msg");m.textContent=t;m.className="show "+(ok?"ok":"no");clearTimeout(mt);mt=setTimeout(()=>m.className=ok?"ok":"no",2300)}
+
+// ---- 粒子 ----
+let ps=[];
+function burst(x,y,n){for(let i=0;i<n;i++){const a=Math.random()*6.28,v=3+Math.random()*7;ps.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-5,life:60+Math.random()*30,c:COL[i%7],s:6+Math.random()*8,g:.25})}}
+
+// ---- 拖放 ----
+const overTent=(x,y)=>{const t=tentGeo();return Math.hypot(x-t.x,y-(t.base-t.s*.4))<t.s*.8};
+function pick(x,y){
+  if(!playing||held)return;
+  let best=null,bd=SIZE()*.85;
+  for(const c of chars){const d=Math.hypot(c.x-x,c.y-y);if(d<bd){bd=d;best=c}}
+  if(best){held=best;best.vx=best.vy=0}
+}
+function drop(x,y){
+  if(!held)return;const c=held;held=null;
+  if(!overTent(x,y)){c.vx=(Math.random()-.5)*.8;c.vy=-.3;return}   // 没放进帐篷：不算
+  const t=tentGeo();wiggle=30;
+  if(c.ch===target[0]){
+    okSound();score++;streak++;$("score").textContent="⭐ "+score;say("你捉到了正确的汉字！",true);
+    burst(t.x,t.base-t.s*.5,50);chars=chars.filter(k=>k!==c);
+    const e=document.createElement("div");e.className="chip";e.style.background=c.col;e.innerHTML=`${c.ch}<small>${c.py}</small>`;$("found").appendChild(e);e.scrollIntoView();
+    if(streak>=2){$("streak").style.display="inline";$("streak").textContent="🔥连续 "+streak}
+    round++;setTimeout(nextRound,1900);
+  }else{
+    noSound();say("这个汉字不正确，再试一次。",false);tries++;streak=0;$("streak").style.display="none";
+    c.x=t.x+(Math.random()-.5)*120;c.y=H*.62;c.vx=(Math.random()-.5)*5;c.vy=-4;
+    if(tries>=3)chars.forEach(k=>k.hint=k.ch===target[0]);
+  }
+}
+
+// ---- 光标 / 手势 ----
+let cx=W/2,cy=H/2,tx=cx,ty=cy,handClosed=false,mouseDown=false,wasClosed=false,handOn=false;
+cv.addEventListener("pointermove",e=>{if(!handOn){tx=e.clientX;ty=e.clientY}});
+cv.addEventListener("pointerdown",e=>{if(!handOn){tx=cx=e.clientX;ty=cy=e.clientY;mouseDown=true}});
+addEventListener("pointerup",()=>mouseDown=false);
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+let lm,lastT=-1;
+function readHand(){
+  if(!lm||vid.readyState<2||vid.currentTime===lastT)return;
+  lastT=vid.currentTime;
+  const r=lm.detectForVideo(vid,performance.now());
+  if(r.landmarks.length){
+    const l=r.landmarks[0];handOn=true;tx=(1-l[9].x)*W;ty=l[9].y*H;
+    const ratio=[8,12,16,20].reduce((s,i)=>s+dist(l[i],l[0]),0)/4/dist(l[0],l[9]);
+    handClosed=handClosed?ratio<1.5:ratio<1.25;
+  }else{handOn=false;handClosed=false}
+}
+
+// ---- 绘制 ----
+const clouds=[{x:.2,y:.2,s:1,v:.15},{x:.6,y:.3,s:1.3,v:.1},{x:.85,y:.18,s:.8,v:.2}];
+function bg(){
+  const gr=g.createLinearGradient(0,0,0,H);gr.addColorStop(0,"#74c0fc");gr.addColorStop(.7,"#d0ebff");g.fillStyle=gr;g.fillRect(0,0,W,H);
+  g.fillStyle="#ffd43b";g.beginPath();g.arc(W*.07,H*.27,46,0,7);g.fill();
+  g.fillStyle="#ffffffe6";
+  for(const c of clouds){c.x+=c.v/W*2;if(c.x>1.15)c.x=-.15;const x=c.x*W,y=c.y*H,s=c.s*30;[[0,0,1.6],[1.3,.2,1.2],[-1.3,.25,1.1],[.4,-.5,1.1]].forEach(a=>{g.beginPath();g.ellipse(x+a[0]*s,y+a[1]*s,s*a[2],s*.8,0,0,7);g.fill()})}
+  g.fillStyle="#8ce99a";g.beginPath();g.ellipse(W*.25,H*.95,W*.5,H*.3,0,0,7);g.fill();
+  g.fillStyle="#69db7c";g.beginPath();g.ellipse(W*.8,H*.98,W*.55,H*.28,0,0,7);g.fill();
+  [[.06,.8],[.93,.78],[.2,.86]].forEach(([a,b])=>{const x=a*W,y=b*H;g.fillStyle="#8d5524";g.fillRect(x-7,y,14,40);g.fillStyle="#2f9e44";[0,-28,-54].forEach((o,i)=>{g.beginPath();g.moveTo(x,y+o-40);g.lineTo(x-42+i*8,y+o+8);g.lineTo(x+42-i*8,y+o+8);g.fill()})});
+}
+function tent(near){
+  const t=tentGeo(),w=wiggle>0?Math.sin(wiggle)*.05:0;g.save();g.translate(t.x,t.base);g.rotate(w);
+  if(near){g.fillStyle="#ffe06666";g.beginPath();g.arc(0,-t.s*.4,t.s*.85,0,7);g.fill()}
+  g.fillStyle="#ff922b";g.beginPath();g.moveTo(0,-t.s);g.lineTo(-t.s*.75,0);g.lineTo(t.s*.75,0);g.fill();
+  g.fillStyle="#ffa94d";g.beginPath();g.moveTo(0,-t.s);g.lineTo(t.s*.2,0);g.lineTo(t.s*.75,0);g.fill();
+  g.fillStyle="#7a3b12";g.beginPath();g.moveTo(0,-t.s*.55);g.lineTo(-t.s*.22,0);g.lineTo(t.s*.22,0);g.fill();
+  g.strokeStyle="#7a3b12";g.lineWidth=5;g.beginPath();g.moveTo(0,-t.s);g.lineTo(0,-t.s-34);g.stroke();
+  g.fillStyle="#f03e3e";g.beginPath();g.moveTo(0,-t.s-34);g.lineTo(34,-t.s-24);g.lineTo(0,-t.s-14);g.fill();
+  g.restore();if(wiggle>0)wiggle-=1.2;
+}
+function card(c,s,lift){
+  g.save();if(lift){g.shadowColor="#0006";g.shadowBlur=22;g.shadowOffsetY=10;s*=1.15}
+  g.fillStyle=c.col;g.beginPath();g.roundRect(c.x-s*.6,c.y-s*.6,s*1.2,s*1.2,s*.24);g.fill();
+  g.shadowColor="transparent";g.lineWidth=c.hint?8:4;g.strokeStyle=c.hint?"#fab005":"#fff";g.stroke();
+  g.fillStyle="#3b2a1a";g.font=`bold ${s}px ${getComputedStyle(document.documentElement).getPropertyValue("--f")}`;g.textAlign="center";g.textBaseline="middle";g.fillText(c.ch,c.x,c.y+s*.05);g.restore();
+}
+function loop(){
+  readHand();
+  cx+=(tx-cx)*.35;cy+=(ty-cy)*.35;
+  const closed=handOn?handClosed:mouseDown;
+  if(closed&&!wasClosed)pick(cx,cy);
+  if(!closed&&wasClosed)drop(cx,cy);
+  wasClosed=closed;
+  if(held){held.x=cx;held.y=cy}
+  bg();const s=SIZE();
+  tent(held&&overTent(held.x,held.y));
+  for(const c of chars){if(c===held)continue;
+    const k=Math.hypot(c.x-cx,c.y-cy)<s*1.6?.3:1;
+    c.x+=c.vx*k;c.y+=c.vy*k;c.vx*=.995;c.vy*=.995;
+    if(Math.hypot(c.vx,c.vy)<.25){c.vx+=(Math.random()-.5)*.05;c.vy+=(Math.random()-.5)*.05}
+    if(c.x<s/2||c.x>W-s/2)c.vx*=-1;if(c.y<s/2+H*.16||c.y>H*.66)c.vy*=-1;
+    c.x=Math.max(s/2,Math.min(W-s/2,c.x));c.y=Math.max(s/2+H*.16,Math.min(H*.7,c.y));
+    card(c,s,false)}
+  if(held)card(held,s,true);
+  if(playing&&(handOn||mouseDown||true)){
+    if(Math.random()<.6)ps.push({x:cx+(Math.random()-.5)*20,y:cy+(Math.random()-.5)*20,vx:(Math.random()-.5)*1.5,vy:-1,life:25,c:"#fff3bf",s:5,g:0});
+    g.beginPath();g.arc(cx,cy,closed?24:36,0,7);g.lineWidth=6;g.strokeStyle=closed?"#f03e3e":"#1c7ed6";g.stroke();
+  }
+  ps=ps.filter(p=>p.life>0);for(const p of ps){p.x+=p.vx;p.y+=p.vy;p.vy+=p.g;p.life--;g.globalAlpha=Math.min(1,p.life/25);g.fillStyle=p.c;g.fillRect(p.x,p.y,p.s,p.s)}g.globalAlpha=1;
+  requestAnimationFrame(loop);
+}
+
+// ---- 启动 ----
+$("go").onclick=async()=>{
+  ac=new (window.AudioContext||window.webkitAudioContext)();if(!mTimer)music();
+  $("go").disabled=true;$("go").textContent="请稍等…";
+  let err="";
+  try{const st=await navigator.mediaDevices.getUserMedia({video:{width:1280,height:720}});vid.srcObject=st;await vid.play();vid.style.display="block"}
+  catch(e){err="无法使用摄像头，请检查权限，或用鼠标玩。"}
+  if(!err){try{
+    const fs=await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+    lm=await HandLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",delegate:"GPU"},runningMode:"VIDEO",numHands:1});
+  }catch(e){err="手势识别加载失败，请检查网络，或用鼠标玩。"}}
+  newGame();if(err)setTimeout(()=>say(err,false),300);
+};
+$("again").onclick=newGame;
+$("say").onclick=()=>{if(!target)return;const u=new SpeechSynthesisUtterance(target[2]?target[2]+target[0]:target[0]);u.lang="zh-CN";u.rate=.8;speechSynthesis.cancel();speechSynthesis.speak(u)};
+loop();
+</script>
+</body>
+</html>
