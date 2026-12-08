@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>汉字星空 · Hanzi Air Studio</title>
+<meta name="claude:search" content="A hand-tracking Chinese character learning app. Trace stroke order with your index finger through numbered star nodes, or pinch and drag radicals together in a Radical Builder to assemble 集, 迎, 裤, 袜, 鞋, 单, 独 and 贵. Works with webcam hand tracking or mouse and touch. Dark starry look, like a constellation game.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--fg:#e8ecff;--mut:#8f9ac4;--acc:#ffd36b;--ok:#6bffb0;--bad:#ff6b8a;--card:#161d38;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,-apple-system,"Segoe UI","PingFang SC","Noto Sans SC",sans-serif;display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px}
+h1{font-size:18px;margin:4px 0 0}
+.row{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+button{background:var(--card);color:var(--fg);border:1px solid #2c3766;border-radius:10px;padding:7px 12px;font:inherit;cursor:pointer}
+button.on{background:var(--acc);color:#1a1400;border-color:var(--acc)}
+button.ch{font-size:22px;padding:4px 12px;font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif}
+#wrap{position:relative;width:100%;max-width:900px;aspect-ratio:900/560;border-radius:16px;overflow:hidden;border:1px solid #2c3766;background:radial-gradient(ellipse at 50% 0,#1a2350,#0b1020)}
+video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);opacity:.25}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#msg{color:var(--mut);text-align:center;max-width:900px;min-height:20px}
+</style>
+</head>
+<body>
+<h1>✋ 汉字星空 Hanzi Air Studio</h1>
+<div class="row">
+  <button id="m1" class="on">⭐ Stroke tracing</button>
+  <button id="m2">🧩 拼字工坊 Radical builder</button>
+  <button id="cam">📷 Start hand tracking</button>
+</div>
+<div class="row" id="chars"></div>
+<div id="wrap"><video id="v" playsinline muted></video><canvas id="c" width="900" height="560"></canvas></div>
+<div id="msg"></div>
+<script>
+const W=900,H=560,cv=document.getElementById('c'),g=cv.getContext('2d'),msg=document.getElementById('msg');
+const FONT='"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif';
+// ---- data ----
+const ITEMS=[
+ {c:'集',py:'jí',en:'to gather',lay:'tb',p:['隹','木']},
+ {c:'迎',py:'yíng',en:'to welcome',lay:'lr',p:['辶','卬']},
+ {c:'裤',py:'kù',en:'trousers',lay:'lr',p:['衤','库']},
+ {c:'袜',py:'wà',en:'socks',lay:'lr',p:['衤','末']},
+ {c:'鞋',py:'xié',en:'shoes',lay:'lr',p:['革','圭']},
+ {c:'单',py:'dān',en:'single',lay:'tb',p:['丷','早']},
+ {c:'独',py:'dú',en:'alone',lay:'lr',p:['犭','虫']},
+ {c:'贵',py:'guì',en:'expensive',lay:'tb',p:['中','贝']}];
+// 单, 8 strokes on a 100-unit grid (order: 丶 丿 丨 ㇕ 一 一 一 丨)
+const STROKES={'单':[[[30,8],[40,20]],[[68,8],[58,20]],[[28,32],[28,62]],[[28,32],[72,32],[72,62]],[[28,47],[72,47]],[[28,62],[72,62]],[[14,76],[86,76]],[[50,30],[50,96]]]};
+function dens(s){const o=[];for(let i=0;i<s.length-1;i++){const [a,b]=[s[i],s[i+1]],n=Math.max(1,Math.round(Math.hypot(b[0]-a[0],b[1]-a[1])/14));for(let k=0;k<n;k++)o.push([a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n]);}o.push(s[s.length-1]);return o}
+// ---- state ----
+let mode=1,idx=5,cur={x:W/2,y:H/2,down:false,src:'mouse'},t0=0,flash=0;
+let si=0,ni=0,done=false,pieces=[],held=null,slots=[],built=0;
+const S=4.6,OX=W/2-S*50,OY=50;
+// ---- UI ----
+const chars=document.getElementById('chars');
+ITEMS.forEach((it,i)=>{const b=document.createElement('button');b.className='ch';b.textContent=it.c;b.onclick=()=>{idx=i;reset()};chars.appendChild(b)});
+document.getElementById('m1').onclick=()=>{mode=1;reset()};
+document.getElementById('m2').onclick=()=>{mode=2;reset()};
+function reset(){
+  document.getElementById('m1').classList.toggle('on',mode==1);document.getElementById('m2').classList.toggle('on',mode==2);
+  [...chars.children].forEach((b,i)=>b.classList.toggle('on',i==idx));
+  si=0;ni=0;done=false;held=null;built=0;
+  const it=ITEMS[idx];
+  if(mode==1){STROKES[it.c]?msg.textContent='Trace each star in order with your index finger (or drag with the mouse). Wrong direction or order resets the stroke.':msg.textContent='Stroke data for '+it.c+' is not added yet. Try 单 here, or use the Radical builder for every character.';}
+  else{
+    msg.textContent='Pinch (thumb + index) or drag a radical into the glowing slots to build '+it.c+'.';
+    const tb=it.lay=='tb';
+    slots=it.p.map((p,k)=>({t:p,x:tb?W/2:W/2+(k?1:-1)*95,y:tb?H/2+(k?1:-1)*-0+(k?75:-75):H/2,ok:false}));
+    const pool=[...new Set(ITEMS.flatMap(i=>i.p))].filter(p=>!it.p.includes(p)).sort(()=>Math.random()-.5).slice(0,2);
+    const all=[...it.p,...pool].sort(()=>Math.random()-.5);
+    pieces=all.map((t,k)=>{const x=k%2?W-110:110,y=90+Math.floor(k/2)*180+(k%2)*40;return{t,hx:x,hy:y,x,y,ph:Math.random()*6,slot:-1}});
+  }
+}
+// ---- input ----
+function pos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height}}
+cv.addEventListener('pointerdown',e=>{if(cur.src=='hand')return;Object.assign(cur,pos(e),{down:true});cv.setPointerCapture(e.pointerId)});
+cv.addEventListener('pointermove',e=>{if(cur.src=='hand')return;Object.assign(cur,pos(e))});
+cv.addEventListener('pointerup',()=>{if(cur.src!='hand')cur.down=false});
+// ---- hand tracking (MediaPipe Hands) ----
+document.getElementById('cam').onclick=async()=>{
+  const btn=document.getElementById('cam');btn.textContent='Loading…';
+  try{
+    await new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/hands.js';s.onload=res;s.onerror=rej;document.head.appendChild(s)});
+    const stream=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480}});
+    const v=document.getElementById('v');v.srcObject=stream;await v.play();
+    const hands=new Hands({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/'+f});
+    hands.setOptions({maxNumHands:1,modelComplexity:0,minDetectionConfidence:.6,minTrackingConfidence:.5});
+    hands.onResults(r=>{
+      const l=r.multiHandLandmarks&&r.multiHandLandmarks[0];
+      if(!l){cur.down=false;return}
+      cur.src='hand';
+      const tx=(1-l[8].x)*W,ty=l[8].y*H;
+      cur.x+=(tx-cur.x)*.5;cur.y+=(ty-cur.y)*.5;
+      const d=Math.hypot(l[4].x-l[8].x,l[4].y-l[8].y);
+      cur.down=mode==1?true:d<.06;
+    });
+    await hands.initialize();
+    btn.textContent='✋ Hand tracking on';btn.classList.add('on');
+    (async function loop(){await hands.send({image:v});requestAnimationFrame(loop)})();
+  }catch(err){
+    btn.textContent='📷 Hand tracking unavailable';
+    msg.textContent='Could not start hand tracking here (camera permission or model files blocked). Mouse and touch still work. For full tracking, open this file locally in Chrome.';
+  }
+};
+// ---- logic ----
+const d2=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+function updStroke(){
+  const it=ITEMS[idx],st=STROKES[it.c];if(!st||done||!cur.down)return;
+  const p=[(cur.x-OX)/S,(cur.y-OY)/S],nodes=dens(st[si]);
+  if(d2(p,nodes[ni])<9){ni++;if(ni>=nodes.length){si++;ni=0;if(si>=st.length){done=true;msg.textContent='🔥 '+it.c+' ('+it.py+') — '+it.en+'. Character ignited!'}}}
+  else{for(let k=ni+1;k<nodes.length;k++)if(d2(p,nodes[k])<6){ni=0;flash=20;break}}
+}
+let wasDown=false;
+function updBuild(){
+  const it=ITEMS[idx];
+  if(cur.down&&!wasDown){held=pieces.filter(p=>p.slot<0).find(p=>Math.hypot(p.x-cur.x,p.y-cur.y)<60)||null}
+  if(held&&cur.down){held.x=cur.x;held.y=cur.y}
+  if(!cur.down&&wasDown&&held){
+    const k=slots.findIndex(s=>!s.ok&&Math.hypot(s.x-held.x,s.y-held.y)<70);
+    if(k>=0&&slots[k].t==held.t){slots[k].ok=true;held.slot=k;held.x=slots[k].x;held.y=slots[k].y;built++;
+      if(built==2)msg.textContent='✨ '+it.c+' ('+it.py+') — '+it.en;}
+    else{if(k>=0)flash=20;held.x=held.hx;held.y=held.hy}
+    held=null;
+  }
+  wasDown=cur.down;
+}
+// ---- draw ----
+const stars=[...Array(70)].map(()=>[Math.random()*W,Math.random()*H,Math.random()*1.5+.3]);
+function star(x,y,r,col){g.fillStyle=col;g.beginPath();for(let i=0;i<10;i++){const a=i*Math.PI/5-Math.PI/2,R=i%2?r*.45:r;g.lineTo(x+Math.cos(a)*R,y+Math.sin(a)*R)}g.closePath();g.fill()}
+function drawStroke(t){
+  const it=ITEMS[idx],st=STROKES[it.c];
+  g.textAlign='center';g.textBaseline='middle';
+  g.font=`400 ${S*100}px ${FONT}`;g.fillStyle='rgba(255,255,255,.07)';g.fillText(it.c,W/2,OY+S*52);
+  if(!st){g.fillStyle='#8f9ac4';g.font=`20px ${FONT}`;g.fillText('Stroke data coming soon for '+it.c,W/2,H-40);return}
+  g.lineCap='round';g.lineJoin='round';
+  st.forEach((s,k)=>{
+    const n=dens(s);
+    if(k<si||done){g.strokeStyle=done?'#ffd36b':'#6bffb0';g.lineWidth=done?16:12;g.shadowColor=done?'#ffd36b':'transparent';g.shadowBlur=done?24:0;g.beginPath();s.forEach((q,i)=>g[i?'lineTo':'moveTo'](OX+q[0]*S,OY+q[1]*S));g.stroke();g.shadowBlur=0}
+    else if(k==si){
+      g.strokeStyle='rgba(255,211,107,.25)';g.lineWidth=3;g.beginPath();s.forEach((q,i)=>g[i?'lineTo':'moveTo'](OX+q[0]*S,OY+q[1]*S));g.stroke();
+      n.forEach((q,i)=>{const x=OX+q[0]*S,y=OY+q[1]*S;
+        if(i<ni)star(x,y,7,'#6bffb0');
+        else star(x,y,i==ni?11+Math.sin(t/150)*3:7,flash>0?'#ff6b8a':'#ffd36b');
+      });
+      const q=n[0];g.fillStyle='#fff';g.font=`bold 15px ${FONT}`;g.fillText(k+1,OX+q[0]*S-16,OY+q[1]*S-16);
+    }else{g.strokeStyle='rgba(255,255,255,.12)';g.lineWidth=2;g.beginPath();s.forEach((q,i)=>g[i?'lineTo':'moveTo'](OX+q[0]*S,OY+q[1]*S));g.stroke()}
+  });
+}
+function drawBuild(t){
+  const it=ITEMS[idx];g.textAlign='center';g.textBaseline='middle';
+  slots.forEach(s=>{g.strokeStyle=s.ok?'#6bffb0':'rgba(255,211,107,.6)';g.lineWidth=2;g.setLineDash(s.ok?[]:[6,6]);g.strokeRect(s.x-65,s.y-65,130,130);g.setLineDash([])});
+  if(built==2){g.shadowColor='#ffd36b';g.shadowBlur=30;g.fillStyle='#ffd36b';g.font=`700 300px ${FONT}`;g.fillText(it.c,W/2,H/2+10);g.shadowBlur=0;g.fillStyle='#e8ecff';g.font=`24px ${FONT}`;g.fillText(it.py+' · '+it.en,W/2,H-30)}
+  else{g.fillStyle='rgba(255,255,255,.08)';g.font=`700 240px ${FONT}`;g.fillText(it.c,W/2,H/2+10)}
+  pieces.forEach(p=>{
+    const bob=p===held||p.slot>=0?0:Math.sin(t/600+p.ph)*8;
+    g.font=`700 ${p.slot>=0?120:80}px ${FONT}`;
+    g.shadowColor=p===held?'#ffd36b':'#6b9bff';g.shadowBlur=p===held?25:12;
+    g.fillStyle=p.slot>=0?'#6bffb0':p===held?'#ffd36b':'#cfd8ff';
+    g.fillText(p.t,p.x,p.y+bob);g.shadowBlur=0;
+  });
+}
+function frame(t){
+  g.clearRect(0,0,W,H);
+  stars.forEach(s=>{g.fillStyle=`rgba(255,255,255,${.3+.3*Math.sin(t/800+s[0])})`;g.fillRect(s[0],s[1],s[2],s[2])});
+  if(mode==1){updStroke();drawStroke(t)}else{updBuild();drawBuild(t)}
+  if(flash>0){flash--;g.fillStyle=`rgba(255,107,138,${flash/80})`;g.fillRect(0,0,W,H)}
+  g.beginPath();g.arc(cur.x,cur.y,cur.down?12:8,0,7);g.strokeStyle=cur.down?'#ffd36b':'#fff';g.lineWidth=3;g.stroke();
+  requestAnimationFrame(frame);
+}
+reset();requestAnimationFrame(frame);
+</script>
+</body>
+</html>
