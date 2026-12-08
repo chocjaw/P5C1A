@@ -8,10 +8,11 @@
 :root{--f:"KaiTi","楷体","Kaiti SC","STKaiti","BiauKai","AR PL UKai CN",serif}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:#8fd3ff;font-family:var(--f);color:#1b3a57}
-canvas{position:fixed;inset:0;width:100%;height:100%}
+canvas{touch-action:none;-webkit-user-select:none;user-select:none;position:fixed;inset:0;width:100%;height:100%}
 #v{position:fixed;right:14px;top:100px;width:160px;height:120px;object-fit:cover;transform:scaleX(-1);border:4px solid #fff;border-radius:16px;display:none;box-shadow:0 4px 12px #0003}
 #top{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 22px;background:#ffffffd9;box-shadow:0 3px 10px #0002}
-#prompt{font-size:clamp(34px,6vw,64px);font-weight:bold;display:flex;align-items:center;gap:14px;color:#e8590c}
+#prompt{font-size:clamp(34px,6vw,64px);font-weight:bold;color:#e8590c;letter-spacing:0;white-space:nowrap}
+#prompt .h{color:#1b3a57}
 .blank{display:inline-block;width:1.05em;height:1.05em;border:4px dashed #1c7ed6;border-radius:12px}
 #right{display:flex;align-items:center;gap:12px;font-size:clamp(22px,3.5vw,36px)}
 #streak{color:#e8590c;display:none}
@@ -35,13 +36,14 @@ button:active{transform:translateY(3px);box-shadow:0 1px 0 #d9480f}
 <canvas id="c"></canvas>
 <video id="v" playsinline muted></video>
 <div id="top"><div id="prompt"></div>
-  <div id="right"><span id="streak"></span><button class="sm" id="say">🔊 听一听</button><button class="sm" id="mus">🎵</button><span id="score">⭐ 0</span></div></div>
+  <div id="right"><span id="timer"></span><span id="streak"></span><button class="sm" id="say">🔊 听一听</button><button class="sm" id="mus">🎵</button><span id="score">⭐ 0</span></div></div>
 <div id="msg"></div>
 <div id="found"><b>已找到：</b></div>
 
 <div class="screen" id="start">
   <h1>五年级 第一课<br>生活看板《到户外去》</h1>
   <p>⛺ 看拼音，找汉字！握拳抓住汉字，一直握着把它拖到帐篷上方，再张开手放进帐篷。没有摄像头也可以用鼠标拖动。</p>
+  <div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center"><button class="sm" id="m1">👤 单人</button><button class="sm" id="m2">👀 看拼音</button><button class="sm" id="m3">⏱ 计时：关</button></div>
   <button id="go">开始露营</button>
 </div>
 <div class="screen hide" id="end">
@@ -52,7 +54,7 @@ button:active{transform:translateY(3px);box-shadow:0 1px 0 #d9480f}
 <script type="module">
 import {HandLandmarker,FilesetResolver} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 
-const DATA=[["露","lù"],["营","yíng","露"],["探","tàn"],["集","jí"],["迎","yíng","欢"],["袜","wà"],["筒","tǒng"],["止","zhǐ"],["独","dú"],["禁","jìn"],["贵","guì"],["裤","kù"],["鞋","xié"],["单","dān"]];
+const DATA=[["露","lù","","营","露营"],["营","yíng","露","","露营"],["探","tàn","","险","探险"],["集","jí","","合","集合"],["迎","yíng","欢","","欢迎"],["袜","wà","","子","袜子"],["筒","tǒng","手电","","手电筒"],["止","zhǐ","防","","防止"],["独","dú","单","","单独"],["禁","jìn","","止","禁止"],["贵","guì","","重","贵重"],["裤","kù","内","","内裤"],["鞋","xié","拖","","拖鞋"],["单","dān","","独","单独"]];
 const COL=["#ffadad","#ffd6a5","#fdffb6","#caffbf","#9bf6ff","#bdb2ff","#ffc6ff"];
 const $=id=>document.getElementById(id);
 const cv=$("c"),g=cv.getContext("2d"),vid=$("v");
@@ -69,10 +71,12 @@ function music(){const sc=[262,294,330,392,440,523,587];let k=2,n=0;mTimer=setIn
 $("mus").onclick=()=>{muted=!muted;$("mus").textContent=muted?"🔇":"🎵"};
 
 // ---- 游戏状态 ----
-let chars=[],order=[],round=0,score=0,streak=0,tries=0,target=null,playing=false,held=null,wiggle=0;
+let chars=[],order=[],round=0,score=0,streak=0,tries=0,target=null,playing=false,held=null,wiggle=0,mode={team:0,listen:0,timer:0},team=[0,0],bonus=0,gear=[],tStart=0,tLeft=0,busy=0;
+const GEAR={露:"💧",营:"⛺",探:"🧭",集:"🚩",迎:"👋",袜:"🧦",筒:"🔦",止:"🛑",独:"🧍",禁:"🚫",贵:"💎",裤:"👖",鞋:"🥾",单:"☝️"};
+const updScore=()=>{$("score").textContent=mode.team?`🔴${team[0]} : ${team[1]}🔵`:"⭐ "+score+(mode.timer&&bonus?` ⚡${bonus}`:"")};
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 function newGame(){
-  score=0;round=0;streak=0;held=null;$("score").textContent="⭐ 0";$("streak").style.display="none";
+  score=0;round=0;streak=0;held=null;team=[0,0];bonus=0;gear=[];updScore();$("streak").style.display="none";
   $("found").innerHTML="<b>已找到：</b>";
   order=shuffle(DATA.map((_,i)=>i));
   const cols=5,rows=3,cells=shuffle([...Array(15).keys()]);
@@ -83,9 +87,14 @@ function newGame(){
   playing=true;nextRound();
 }
 function nextRound(){
-  if(round>=order.length){playing=false;$("final").innerHTML=`🎉 你捉到了 ${score} / ${DATA.length} 个汉字！<br>太棒了！`;$("end").classList.remove("hide");return}
-  target=DATA[order[round]];tries=0;
-  $("prompt").innerHTML=(target[2]?`<span>${target[2]}</span><span class="blank"></span>`:"")+`<span>${target[1]}</span>`;
+  if(round>=order.length){playing=false;
+    const B=score>=13?"🏆 金牌露营家":score>=10?"🥈 探险小能手":score>=6?"🥉 小露营员":"🌱 露营新手，继续加油";
+    $("final").innerHTML=mode.team?`${team[0]>team[1]?"🔴 红队获胜！":team[1]>team[0]?"🔵 蓝队获胜！":"🤝 平局！"}<br>🔴${team[0]} : ${team[1]}🔵`:`${B}<br>你得了 ${score} / ${DATA.length} 分${bonus?`<br>⚡ 快速奖励 ${bonus}`:""}`;
+    $("end").classList.remove("hide");return}
+  target=DATA[order[round]];tries=0;tStart=performance.now();
+  const who=mode.team?(round%2?'<span style="font-size:.4em;color:#fff;background:#1c7ed6;padding:2px 12px;border-radius:12px;margin-right:12px">🔵蓝队</span>':'<span style="font-size:.4em;color:#fff;background:#f03e3e;padding:2px 12px;border-radius:12px;margin-right:12px">🔴红队</span>'):"";
+  $("prompt").innerHTML=who+(mode.listen?"🎧 听一听，找汉字":`<span class="h">${target[2]}</span>${target[1]}<span class="h">${target[3]}</span>`);
+  if(mode.listen)setTimeout(()=>speak(target[4]+"的"+target[0]),500);
 }
 let mt;function say(t,ok){const m=$("msg");m.textContent=t;m.className="show "+(ok?"ok":"no");clearTimeout(mt);mt=setTimeout(()=>m.className=ok?"ok":"no",2300)}
 
@@ -97,7 +106,7 @@ function burst(x,y,n){for(let i=0;i<n;i++){const a=Math.random()*6.28,v=3+Math.r
 const overTent=(x,y)=>{const t=tentGeo();return Math.hypot(x-t.x,y-(t.base-t.s*.4))<t.s*.8};
 function pick(x,y){
   if(!playing||held)return;
-  let best=null,bd=SIZE()*.85;
+  let best=null,bd=SIZE()*1.15;
   for(const c of chars){const d=Math.hypot(c.x-x,c.y-y);if(d<bd){bd=d;best=c}}
   if(best){held=best;best.vx=best.vy=0}
 }
@@ -106,7 +115,9 @@ function drop(x,y){
   if(!overTent(x,y)){c.vx=(Math.random()-.5)*.8;c.vy=-.3;return}   // 没放进帐篷：不算
   const t=tentGeo();wiggle=30;
   if(c.ch===target[0]){
-    okSound();score++;streak++;$("score").textContent="⭐ "+score;say("你捉到了正确的汉字！",true);
+    okSound();{const w=target[4]+"的"+target[0];setTimeout(()=>speak(w),800)}busy=performance.now()+1900;
+    const full=tries<3;if(full){score++;team[round%2]++;streak++;if(mode.timer&&tLeft>0&&tries===0)bonus++}else streak=0;
+    updScore();gear.push(GEAR[c.ch]);say(full?"你捉到了正确的汉字！":"你捉到了正确的汉字！（这题不加分）",true);
     burst(t.x,t.base-t.s*.5,50);chars=chars.filter(k=>k!==c);
     const e=document.createElement("div");e.className="chip";e.style.background=c.col;e.innerHTML=`${c.ch}<small>${c.py}</small>`;$("found").appendChild(e);e.scrollIntoView();
     if(streak>=2){$("streak").style.display="inline";$("streak").textContent="🔥连续 "+streak}
@@ -124,16 +135,17 @@ cv.addEventListener("pointermove",e=>{if(!handOn){tx=e.clientX;ty=e.clientY}});
 cv.addEventListener("pointerdown",e=>{if(!handOn){tx=cx=e.clientX;ty=cy=e.clientY;mouseDown=true}});
 addEventListener("pointerup",()=>mouseDown=false);
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-let lm,lastT=-1;
+let lm,lastT=-1,seenAt=0;
 function readHand(){
   if(!lm||vid.readyState<2||vid.currentTime===lastT)return;
   lastT=vid.currentTime;
   const r=lm.detectForVideo(vid,performance.now());
   if(r.landmarks.length){
-    const l=r.landmarks[0];handOn=true;tx=(1-l[9].x)*W;ty=l[9].y*H;
-    const ratio=[8,12,16,20].reduce((s,i)=>s+dist(l[i],l[0]),0)/4/dist(l[0],l[9]);
-    handClosed=handClosed?ratio<1.5:ratio<1.25;
-  }else{handOn=false;handClosed=false}
+    const l=r.landmarks[0];handOn=true;seenAt=performance.now();tx=(1-l[9].x)*W;ty=l[9].y*H;
+    // 一根手指弯曲：指尖比第二关节更靠近手腕
+    const curled=[[8,6],[12,10],[16,14],[20,18]].filter(([t,j])=>dist(l[t],l[0])<dist(l[j],l[0])*1.05).length;
+    handClosed=handClosed?curled>=2:curled>=3;
+  }else if(performance.now()-seenAt>500){handOn=false;handClosed=false}
 }
 
 // ---- 绘制 ----
@@ -157,6 +169,12 @@ function tent(near){
   g.fillStyle="#f03e3e";g.beginPath();g.moveTo(0,-t.s-34);g.lineTo(34,-t.s-24);g.lineTo(0,-t.s-14);g.fill();
   g.restore();if(wiggle>0)wiggle-=1.2;
 }
+function fire(){const t=tentGeo(),x=Math.max(70,t.x-t.s*1.3),k=.25+score/14*.9,f=Math.sin(performance.now()/120);
+  g.save();g.translate(x,t.base);g.fillStyle="#6d4c41";[.4,-.4].forEach(a=>{g.save();g.rotate(a);g.fillRect(-38,-8,76,14);g.restore()});
+  if(score>0)[["#f03e3e",1],["#ff922b",.75],["#ffe066",.45]].forEach(([c,m])=>{g.fillStyle=c;g.beginPath();g.moveTo(-30*k*m,-6);g.quadraticCurveTo(-34*k*m,-70*k*m,f*6*k,-110*k*m-f*8);g.quadraticCurveTo(34*k*m,-70*k*m,30*k*m,-6);g.fill()});
+  g.restore()}
+function gearDraw(){const t=tentGeo();g.font="40px sans-serif";g.textAlign="center";g.textBaseline="middle";gear.forEach((e,i)=>g.fillText(e,t.x+t.s*.95+(i%4)*50,t.base-14-((i/4)|0)*48))}
+function timerTick(){const el=$("timer");if(!mode.timer||!playing){el.textContent="";return}tLeft=Math.max(0,10-(performance.now()-tStart)/1000);el.textContent="⏱ "+Math.ceil(tLeft)}
 function card(c,s,lift){
   g.save();if(lift){g.shadowColor="#0006";g.shadowBlur=22;g.shadowOffsetY=10;s*=1.15}
   g.fillStyle=c.col;g.beginPath();g.roundRect(c.x-s*.6,c.y-s*.6,s*1.2,s*1.2,s*.24);g.fill();
@@ -165,14 +183,14 @@ function card(c,s,lift){
 }
 function loop(){
   readHand();
-  cx+=(tx-cx)*.35;cy+=(ty-cy)*.35;
+  cx+=(tx-cx)*.5;cy+=(ty-cy)*.5;
   const closed=handOn?handClosed:mouseDown;
-  if(closed&&!wasClosed)pick(cx,cy);
+  if(closed&&!held)pick(cx,cy);
   if(!closed&&wasClosed)drop(cx,cy);
   wasClosed=closed;
   if(held){held.x=cx;held.y=cy}
   bg();const s=SIZE();
-  tent(held&&overTent(held.x,held.y));
+  tent(held&&overTent(held.x,held.y));fire();gearDraw();timerTick();
   for(const c of chars){if(c===held)continue;
     const k=Math.hypot(c.x-cx,c.y-cy)<s*1.6?.3:1;
     c.x+=c.vx*k;c.y+=c.vy*k;c.vx*=.995;c.vy*=.995;
@@ -183,7 +201,7 @@ function loop(){
   if(held)card(held,s,true);
   if(playing&&(handOn||mouseDown||true)){
     if(Math.random()<.6)ps.push({x:cx+(Math.random()-.5)*20,y:cy+(Math.random()-.5)*20,vx:(Math.random()-.5)*1.5,vy:-1,life:25,c:"#fff3bf",s:5,g:0});
-    g.beginPath();g.arc(cx,cy,closed?24:36,0,7);g.lineWidth=6;g.strokeStyle=closed?"#f03e3e":"#1c7ed6";g.stroke();
+    g.beginPath();g.arc(cx,cy,closed?24:36,0,7);g.lineWidth=6;g.strokeStyle=closed?"#f03e3e":"#1c7ed6";g.stroke();g.font="34px sans-serif";g.textAlign="center";g.fillText(closed?"✊":"🖐",cx,cy-56);
   }
   ps=ps.filter(p=>p.life>0);for(const p of ps){p.x+=p.vx;p.y+=p.vy;p.vy+=p.g;p.life--;g.globalAlpha=Math.min(1,p.life/25);g.fillStyle=p.c;g.fillRect(p.x,p.y,p.s,p.s)}g.globalAlpha=1;
   requestAnimationFrame(loop);
@@ -198,12 +216,21 @@ $("go").onclick=async()=>{
   catch(e){err="无法使用摄像头，请检查权限，或用鼠标玩。"}
   if(!err){try{
     const fs=await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
-    lm=await HandLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",delegate:"GPU"},runningMode:"VIDEO",numHands:1});
+    const mk=d=>HandLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",delegate:d},runningMode:"VIDEO",numHands:1});try{lm=await mk("GPU")}catch(_){lm=await mk("CPU")}
   }catch(e){err="手势识别加载失败，请检查网络，或用鼠标玩。"}}
   newGame();if(err)setTimeout(()=>say(err,false),300);
 };
 $("again").onclick=newGame;
-$("say").onclick=()=>{if(!target)return;const u=new SpeechSynthesisUtterance(target[2]?target[2]+target[0]:target[0]);u.lang="zh-CN";u.rate=.8;speechSynthesis.cancel();speechSynthesis.speak(u)};
+$("m1").onclick=()=>{mode.team^=1;$("m1").textContent=mode.team?"👥 两队比赛":"👤 单人"};
+$("m2").onclick=()=>{mode.listen^=1;$("m2").textContent=mode.listen?"👂 听声音":"👀 看拼音"};
+$("m3").onclick=()=>{mode.timer^=1;$("m3").textContent="⏱ 计时："+(mode.timer?"开":"关")};
+addEventListener("keydown",e=>{const k=e.key.toLowerCase();
+  if(k==="n"&&playing&&performance.now()>busy){streak=0;round++;nextRound()}
+  if(k==="r"&&ac)newGame();
+  if(k==="m")$("mus").click();
+  if(k==="h"&&target)chars.forEach(c=>c.hint=c.ch===target[0])});
+const speak=t=>{try{const u=new SpeechSynthesisUtterance(t);u.lang="zh-CN";u.rate=.8;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}};
+$("say").onclick=()=>{if(target)speak(target[4]+"的"+target[0])};
 loop();
 </script>
 </body>
