@@ -38,6 +38,8 @@ button:active{transform:translateY(3px);box-shadow:0 1px 0 #d9480f}
 #right .pill{background:#fff;border:3px solid #ffd43b;border-radius:999px;padding:2px 14px;font-weight:bold;white-space:nowrap}
 #right .sm{width:46px;height:46px;padding:0;border-radius:50%;font-size:22px}
 #timer:empty,#streak:empty{display:none}
+#panel{justify-content:flex-start;overflow:auto;padding:24px 12px}
+#panel textarea{width:min(640px,92vw);height:260px;font:22px/1.5 var(--f);border-radius:14px;padding:12px;border:3px solid #74c0fc}
 .hide{display:none}
 </style>
 </head>
@@ -53,6 +55,7 @@ button:active{transform:translateY(3px);box-shadow:0 1px 0 #d9480f}
   <h1>五年级 第一课<br>生活看板《到户外去》</h1>
   <p>⛺ 看拼音，找汉字！握拳抓住汉字，一直握着把它拖到帐篷上方，再张开手放进帐篷。没有摄像头也可以用鼠标拖动。</p>
   <div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center"><button class="sm" id="m1">👤 单人</button><button class="sm" id="m2">👀 看拼音</button><button class="sm" id="m3">⏱ 计时：关</button></div>
+  <div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center"><button class="sm" id="bEdit">✏️ 自己出题</button><button class="sm" id="bRec">🎤 录音与评分</button></div>
   <button id="go">开始露营</button>
 </div>
 <div class="screen hide" id="end">
@@ -61,10 +64,13 @@ button:active{transform:translateY(3px);box-shadow:0 1px 0 #d9480f}
   <div style="display:flex;gap:16px;flex-wrap:wrap;justify-content:center"><button id="again">再玩一次</button><button id="homeEnd" style="background:#339af0;box-shadow:0 4px 0 #1864ab">🏠 返回首页</button></div>
 </div>
 
+<div class="screen hide" id="panel"></div>
 <script type="module">
 import {HandLandmarker,FilesetResolver} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 
-const DATA=[["露","lù","","营","露营"],["营","yíng","露","","露营"],["探","tàn","","险","探险"],["集","jí","","合","集合"],["迎","yíng","欢","","欢迎"],["袜","wà","","子","袜子"],["筒","tǒng","手电","","手电筒"],["止","zhǐ","防","","防止"],["独","dú","单","","单独"],["禁","jìn","","止","禁止"],["贵","guì","","重","贵重"],["裤","kù","内","","内裤"],["鞋","xié","拖","","拖鞋"],["单","dān","","独","单独"]];
+let DATA=[["露","lù","","营","露营"],["营","yíng","露","","露营"],["探","tàn","","险","探险"],["集","jí","","合","集合"],["迎","yíng","欢","","欢迎"],["袜","wà","","子","袜子"],["筒","tǒng","手电","","手电筒"],["止","zhǐ","防","","防止"],["独","dú","单","","单独"],["禁","jìn","","止","禁止"],["贵","guì","","重","贵重"],["裤","kù","内","","内裤"],["鞋","xié","拖","","拖鞋"],["单","dān","","独","单独"]];
+const DEFAULT=DATA.map(q=>q.slice());
+try{const sv=JSON.parse(localStorage.getItem("hz"));if(Array.isArray(sv)&&sv.length&&sv.every(q=>Array.isArray(q)&&q.length===5))DATA=sv}catch(e){}
 const COL=["#ffadad","#ffd6a5","#fdffb6","#caffbf","#9bf6ff","#bdb2ff","#ffc6ff"];
 const $=id=>document.getElementById(id);
 const cv=$("c"),g=cv.getContext("2d"),vid=$("v");
@@ -104,14 +110,14 @@ function newGame(){
 function nextRound(){
   if(!playing)return;
   if(round>=order.length){playing=false;
-    const bn=score>=13?"金牌露营家":score>=10?"探险小能手":score>=6?"小露营员":"露营新手",B=(score>=13?"🏆 ":score>=10?"🥈 ":score>=6?"🥉 ":"🌱 ")+bn+(score>=6?"":"，继续加油");
+    const rt=score/DATA.length,bn=rt>=.9?"金牌露营家":rt>=.7?"探险小能手":rt>=.4?"小露营员":"露营新手",B=(rt>=.9?"🏆 ":rt>=.7?"🥈 ":rt>=.4?"🥉 ":"🌱 ")+bn+(rt>=.4?"":"，继续加油");
     $("final").innerHTML=mode.team?`${team[0]>team[1]?"🔴 红队获胜！":team[1]>team[0]?"🔵 蓝队获胜！":"🤝 平局！"}<br>🔴${team[0]} : ${team[1]}🔵`:`${B}<br>你得了 ${score} / ${DATA.length} 分${bonus?`<br>⚡ 快速奖励 ${bonus}`:""}`;
     $("end").classList.remove("hide");$("found").classList.add("alive");clap();
-    setTimeout(()=>speak(mode.team?(team[0]>team[1]?"红队获胜！恭喜红队！":team[1]>team[0]?"蓝队获胜！恭喜蓝队！":"平局！大家都很棒！"):`你得到了${bn}勋章！${score>=6?"你真棒。":"继续加油。"}`),900);return}
+    setTimeout(()=>speak(mode.team?(team[0]>team[1]?"红队获胜！恭喜红队！":team[1]>team[0]?"蓝队获胜！恭喜蓝队！":"平局！大家都很棒！"):`你得到了${bn}勋章！${rt>=.4?"你真棒。":"继续加油。"}`),900);return}
   target=DATA[order[round]];tries=0;tStart=performance.now();
   const who=mode.team?`<span class="t" style="background:${round%2?"#1c7ed6":"#f03e3e"}">${round%2?"🔵蓝队":"🔴红队"}</span>`:"";
   $("prompt").innerHTML=who+(mode.listen?'<span class="l">🎧 听一听，找汉字</span>':`<span><span class="h">${target[2]}</span>${target[1]}<span class="h">${target[3]}</span></span>`);
-  if(mode.listen)setTimeout(()=>speak(target[4]+"的"+target[0]),500);
+  if(mode.listen)setTimeout(()=>playQ(target),500);
 }
 let mt;function say(t,ok){const m=$("msg");m.textContent=t;m.className="show "+(ok?"ok":"no");clearTimeout(mt);mt=setTimeout(()=>m.className=ok?"ok":"no",2300)}
 
@@ -136,7 +142,7 @@ function drop(x,y){
     const full=tries<3;if(full){score++;team[round%2]++;streak++;if(mode.timer&&tLeft>0&&tries===0)bonus++}else streak=0;
     updScore();say(full?"你捉到了正确的汉字！":"你捉到了正确的汉字！（这题不加分）",true);
     burst(t.x,t.base-t.s*.5,50);chars=chars.filter(k=>k!==c);
-    const e=document.createElement("div");e.className="chip";e.style.background=c.col;e.innerHTML=`${c.ch}<small>${c.py}</small>`;$("found").appendChild(e);{const sp=target[4]+"的"+c.ch;e.onclick=()=>{if(playing)return;speak(sp);e.style.animation="none";void e.offsetWidth;e.style.animation="pop .5s"}}e.scrollIntoView();
+    const e=document.createElement("div");e.className="chip";e.style.background=c.col;e.innerHTML=`${c.ch}<small>${c.py}</small>`;$("found").appendChild(e);{const q=target;e.onclick=()=>{if(playing)return;playQ(q);e.style.animation="none";void e.offsetWidth;e.style.animation="pop .5s"}}e.scrollIntoView();
     if(streak>=2){$("streak").style.display="inline";$("streak").textContent="🔥连续 "+streak}
     round++;setTimeout(nextRound,1900);
   }else{
@@ -254,7 +260,46 @@ addEventListener("keydown",e=>{const k=e.key.toLowerCase();
   if(k==="m")$("mus").click();
   if(k==="h"&&target)chars.forEach(c=>c.hint=c.ch===target[0])});
 const speak=t=>{try{const u=new SpeechSynthesisUtterance(t);u.lang="zh-CN";u.rate=.8;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}};
-$("say").onclick=()=>{if(target)speak(target[4]+"的"+target[0])};
+$("say").onclick=()=>{if(target)playQ(target)};
+const $P=$("panel"),REC={},key=q=>q[4]+q[0];
+function playQ(q){const u=REC[key(q)];if(u)new Audio(u).play();else speak(q[4]+"的"+q[0])}
+const closeP=()=>$P.classList.add("hide");
+function parse(t){const out=[],seen=new Set();
+  for(const l of t.split(/\n/).map(x=>x.trim()).filter(Boolean)){const p=l.split(/[,，\s]+/);
+    if(p.length<3)return"格式不对：「"+l+"」要写成：词语，汉字，拼音";
+    const [w,c,py]=p;if([...c].length!==1||![...w].includes(c))return"「"+l+"」：汉字必须是词语里的一个字";
+    if(seen.has(c))return"汉字「"+c+"」重复了，每个汉字只能出一题";seen.add(c);
+    const a=[...w],i=a.indexOf(c);out.push([c,py,a.slice(0,i).join(""),a.slice(i+1).join(""),w])}
+  return !out.length?"请至少写一题":out.length>15?"最多15题":out}
+function openEdit(){
+  $P.innerHTML=`<h1 style="font-size:34px">✏️ 自己出题</h1><p>每行一题：词语，汉字，拼音<br>例如：露营，露，lù （最多15题，每个汉字只能出一题）</p><textarea id="ta">${DATA.map(q=>q[4]+"，"+q[0]+"，"+q[1]).join("\n")}</textarea><div id="err" style="color:#c92a2a;font-size:20px"></div><div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center"><button id="eOk">✅ 保存并返回</button><button id="eRs" style="background:#339af0;box-shadow:0 4px 0 #1864ab">恢复课文题目</button></div>`;
+  $P.classList.remove("hide");
+  $("eOk").onclick=()=>{const r=parse($("ta").value);if(typeof r==="string"){$("err").textContent=r;return}DATA=r;try{localStorage.setItem("hz",JSON.stringify(DATA))}catch(e){}closeP()};
+  $("eRs").onclick=()=>{DATA=DEFAULT.map(q=>q.slice());try{localStorage.removeItem("hz")}catch(e){}openEdit()}}
+async function recToggle(q,b){
+  if(b._mr){b._mr.stop();return}
+  try{const st=await navigator.mediaDevices.getUserMedia({audio:true}),mr=new MediaRecorder(st),ch=[];b._mr=mr;b.textContent="⏹ 停止";
+    mr.ondataavailable=e=>ch.push(e.data);
+    mr.onstop=()=>{st.getTracks().forEach(t=>t.stop());REC[key(q)]=URL.createObjectURL(new Blob(ch,{type:mr.mimeType}));b._mr=null;b.textContent="⏺ 重录";b.parentNode.querySelector(".pl").style.display="inline-block"};
+    mr.start();setTimeout(()=>{if(mr.state==="recording")mr.stop()},4000)}
+  catch(e){alert("无法使用麦克风，请检查权限。")}}
+function grade(q,out){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){out.textContent="这个浏览器不支持评分，请用 Chrome。";return}
+  const r=new SR();r.lang="zh-CN";r.maxAlternatives=5;out.textContent="🎧 请读：「"+q[4]+"」";
+  r.onresult=e=>{const t=[...e.results[0]].map(a=>a.transcript.replace(/[\s，。,.！？]/g,""));
+    out.textContent=t.some(x=>x.includes(q[4]))?"⭐⭐⭐ 读得很准！":t.some(x=>[...q[4]].some(c=>x.includes(c)))?"⭐⭐ 接近了，再读清楚一点":"⭐ 再试一次（听到：“"+t[0]+"”）"};
+  r.onerror=()=>{out.textContent="没有听清楚，或无法连接，请再试一次。"};
+  r.start()}
+function openRec(){
+  $P.innerHTML=`<h1 style="font-size:34px">🎤 录音与评分</h1><p>⏺ 录下自己的声音，游戏里的「听一听」就会播放你的录音。<br>🎯 评分：读出词语，看电脑能不能听懂。</p><div id="rows" style="display:grid;gap:10px;width:min(700px,94vw)"></div><button id="rBack">返回</button>`;
+  DATA.forEach(q=>{const d=document.createElement("div");d.style.cssText="display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#fff;border-radius:16px;padding:8px 14px;font-size:24px;text-align:left";
+    d.innerHTML=`<b style="min-width:120px">${q[4]}的${q[0]}</b><button class="sm">${REC[key(q)]?"⏺ 重录":"⏺ 录音"}</button><button class="sm pl" style="display:${REC[key(q)]?"inline-block":"none"}">▶</button><button class="sm">🎯 评分</button><span style="font-size:20px;flex:1;min-width:140px"></span>`;
+    const [a,pl,gr,out]=d.children.length?[...d.children].slice(1):[];
+    a.onclick=()=>recToggle(q,a);pl.onclick=()=>new Audio(REC[key(q)]).play();gr.onclick=()=>grade(q,out);
+    $("rows").appendChild(d)});
+  $P.classList.remove("hide");$("rBack").onclick=closeP}
+$("bEdit").onclick=openEdit;$("bRec").onclick=openRec;
 loop();
 </script>
 </body>
