@@ -30,6 +30,14 @@ button:active{transform:translateY(3px);box-shadow:0 1px 0 #d9480f}
 .screen h1{font-size:clamp(34px,6vw,64px);line-height:1.35;margin:0;color:#e8590c;text-shadow:3px 3px 0 #fff}
 .screen p{font-size:22px;margin:0;max-width:680px;line-height:1.7}
 #end{bottom:84px}#found.alive .chip{cursor:pointer}
+#top{padding:8px 20px;min-height:76px}
+#prompt{font-size:clamp(30px,5vw,54px);display:flex;align-items:center;min-width:0}
+#prompt .t{font-size:.4em;color:#fff;padding:3px 12px;border-radius:14px;margin-right:14px}
+#prompt .l{font-size:.55em}
+#right{gap:10px;flex-shrink:0;font-size:clamp(18px,2.4vw,26px);white-space:nowrap}
+#right .pill{background:#fff;border:3px solid #ffd43b;border-radius:999px;padding:2px 14px;font-weight:bold;white-space:nowrap}
+#right .sm{width:46px;height:46px;padding:0;border-radius:50%;font-size:22px}
+#timer:empty,#streak:empty{display:none}
 .hide{display:none}
 </style>
 </head>
@@ -37,7 +45,7 @@ button:active{transform:translateY(3px);box-shadow:0 1px 0 #d9480f}
 <canvas id="c"></canvas>
 <video id="v" playsinline muted></video>
 <div id="top"><div id="prompt"></div>
-  <div id="right"><span id="timer"></span><span id="streak"></span><button class="sm" id="home">🏠 首页</button><button class="sm" id="say">🔊 听一听</button><button class="sm" id="mus">🎵</button><span id="score">⭐ 0</span></div></div>
+  <div id="right"><span class="pill" id="timer"></span><span class="pill" id="streak"></span><button class="sm" id="say" title="听一听">🔊</button><button class="sm" id="mus" title="音乐">🎵</button><span class="pill" id="score">⭐ 0</span></div></div>
 <div id="msg"></div>
 <div id="found"><b>已找到：</b></div>
 
@@ -61,7 +69,7 @@ const COL=["#ffadad","#ffd6a5","#fdffb6","#caffbf","#9bf6ff","#bdb2ff","#ffc6ff"
 const $=id=>document.getElementById(id);
 const cv=$("c"),g=cv.getContext("2d"),vid=$("v");
 let W,H;const rs=()=>{W=cv.width=innerWidth;H=cv.height=innerHeight};rs();addEventListener("resize",rs);
-const SIZE=()=>Math.max(78,Math.min(108,W/12)),BAR=84;
+const SIZE=()=>Math.max(62,Math.min(86,W/15)),BAR=84;
 const tentGeo=()=>{const s=Math.min(250,H*.3);return{x:W/2,base:H-BAR-8,s}};
 
 // ---- 声音与音乐 ----
@@ -101,8 +109,8 @@ function nextRound(){
     $("end").classList.remove("hide");$("found").classList.add("alive");clap();
     setTimeout(()=>speak(mode.team?(team[0]>team[1]?"红队获胜！恭喜红队！":team[1]>team[0]?"蓝队获胜！恭喜蓝队！":"平局！大家都很棒！"):`你得到了${bn}勋章！${score>=6?"你真棒。":"继续加油。"}`),900);return}
   target=DATA[order[round]];tries=0;tStart=performance.now();
-  const who=mode.team?(round%2?'<span style="font-size:.4em;color:#fff;background:#1c7ed6;padding:2px 12px;border-radius:12px;margin-right:12px">🔵蓝队</span>':'<span style="font-size:.4em;color:#fff;background:#f03e3e;padding:2px 12px;border-radius:12px;margin-right:12px">🔴红队</span>'):"";
-  $("prompt").innerHTML=who+(mode.listen?"🎧 听一听，找汉字":`<span class="h">${target[2]}</span>${target[1]}<span class="h">${target[3]}</span>`);
+  const who=mode.team?`<span class="t" style="background:${round%2?"#1c7ed6":"#f03e3e"}">${round%2?"🔵蓝队":"🔴红队"}</span>`:"";
+  $("prompt").innerHTML=who+(mode.listen?'<span class="l">🎧 听一听，找汉字</span>':`<span><span class="h">${target[2]}</span>${target[1]}<span class="h">${target[3]}</span></span>`);
   if(mode.listen)setTimeout(()=>speak(target[4]+"的"+target[0]),500);
 }
 let mt;function say(t,ok){const m=$("msg");m.textContent=t;m.className="show "+(ok?"ok":"no");clearTimeout(mt);mt=setTimeout(()=>m.className=ok?"ok":"no",2300)}
@@ -201,6 +209,7 @@ function loop(){
   if(held){held.x=cx;held.y=cy}
   bg();const s=SIZE();
   tent(held&&overTent(held.x,held.y));fire();timerTick();
+  for(let i=0;i<chars.length;i++)for(let j=i+1;j<chars.length;j++){const a=chars[i],b=chars[j];if(a===held||b===held)continue;const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1,m=s*1.35;if(d<m){const f=(m-d)/m*.08;a.vx-=dx/d*f;a.vy-=dy/d*f;b.vx+=dx/d*f;b.vy+=dy/d*f}}
   for(const c of chars){if(c===held)continue;
     const k=Math.hypot(c.x-cx,c.y-cy)<s*1.6?.3:1;
     c.x+=c.vx*k;c.y+=c.vy*k;c.vx*=.995;c.vy*=.995;
@@ -235,7 +244,6 @@ $("again").onclick=newGame;
 function home(){playing=false;held=null;try{speechSynthesis.cancel()}catch(e){}
   $("end").classList.add("hide");$("start").classList.remove("hide");$("msg").className="";$("timer").textContent="";
   $("found").classList.remove("alive");$("go").disabled=false;$("go").textContent="开始露营"}
-$("home").onclick=()=>{if(confirm("要返回首页吗？现在的成绩不会保存。"))home()};
 $("homeEnd").onclick=home;
 $("m1").onclick=()=>{mode.team^=1;$("m1").textContent=mode.team?"👥 两队比赛":"👤 单人"};
 $("m2").onclick=()=>{mode.listen^=1;$("m2").textContent=mode.listen?"👂 听声音":"👀 看拼音"};
