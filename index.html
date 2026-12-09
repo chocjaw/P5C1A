@@ -40,6 +40,10 @@ button:active{transform:translateY(3px);box-shadow:0 1px 0 #d9480f}
 #timer:empty,#streak:empty{display:none}
 #panel{justify-content:flex-start;overflow:auto;padding:24px 12px}
 #panel textarea{width:min(640px,92vw);height:260px;font:22px/1.5 var(--f);border-radius:14px;padding:12px;border:3px solid #74c0fc}
+.steps{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;width:min(820px,95vw)}
+.steps div{flex:1 1 220px;background:#fff;border-radius:18px;padding:12px 14px;font-size:22px;display:flex;align-items:center;justify-content:center;gap:10px}
+.steps b{background:#ff922b;color:#fff;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:20px;flex:none}
+#rows span:empty{display:none}
 .hide{display:none}
 </style>
 </head>
@@ -297,34 +301,18 @@ async function recToggle(q,b,out){
       catch(e){out.textContent="录音无法播放（"+e.name+"），请再录一次。"}};
     mr.start(250);setTimeout(()=>{if(mr.state==="recording")mr.stop()},4000)
   }catch(e){out.textContent=e.name==="NotAllowedError"?"麦克风被阻止了：请点网址栏左边的锁，把麦克风设为允许，再刷新页面。":e.name==="NotFoundError"?"找不到麦克风。":"无法录音（"+e.name+"）"}}
-let SRcur=null,SRout=null;
-function grade(q,out){
-  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!SR){out.textContent="这个浏览器不支持评分，请用电脑上的 Chrome 或 Edge。";return}
-  const prev=SRcur;if(prev){prev._skip=1;try{prev.abort()}catch(e){}SRout.textContent="";SRcur=null}
-  const r=new SR();SRcur=r;SRout=out;r.lang="zh-CN";r.maxAlternatives=5;let got=0;out.textContent="🎧 请读：「"+q[4]+"」";
-  const fin=()=>{if(SRcur===r)SRcur=null};
-  r.interimResults=true;let ok=0;
-  r.onresult=e=>{if(ok)return;const res=e.results[e.results.length-1],t=[...res].map(a=>a.transcript.replace(/[\s，。,.！？]/g,""));
-    if(t.some(x=>x.includes(q[4]))){ok=got=1;out.textContent="⭐⭐⭐ 读得很准！";try{r.stop()}catch(_){}return}
-    if(!res.isFinal)return;got=1;
-    out.textContent=t.some(x=>[...q[4]].some(c=>x.includes(c)))?"⭐⭐ 接近了，再读清楚一点":"⭐ 再试一次（听到：“"+t[0]+"”）"};
-  r.onerror=e=>{if(r._skip)return;got=1;fin();out.textContent=e.error==="not-allowed"||e.error==="service-not-allowed"?"麦克风被阻止了，请在网址栏允许麦克风。":e.error==="no-speech"?"没有听到声音，请大声一点再试。":e.error==="network"?"需要连接网络才能评分。":e.error==="aborted"?"请再试一次。":"评分出错了（"+e.error+"），请再试一次。"};
-  r.onend=()=>{fin();if(!got&&!r._skip)out.textContent="没有听清楚，请再试一次。"};
-  setTimeout(()=>{if(r._skip)return;try{r.start()}catch(e){out.textContent="请稍等一下再试。"}},prev?400:0);
-  setTimeout(()=>{if(SRcur===r)try{r.stop()}catch(e){}},5000)}
 function compare(q){if(!REC[key(q)])return;
   try{const u=new SpeechSynthesisUtterance(q[4]+"的"+q[0]);u.lang="zh-CN";u.rate=.8;u.onend=()=>setTimeout(()=>playQ(q),300);u.onerror=()=>playQ(q);speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){playQ(q)}}
 function openRec(){
-  $P.innerHTML=`<h1 style="font-size:34px">🎤 录音与自评</h1><p>① ⏺ 录下自己的声音　② 🔊→🎤 先听电脑，再听自己　③ 给自己（或同学）打星<br>🎯 评分只是让电脑听听看，仅供好玩，不算成绩。</p><div id="tot" style="font-size:24px"></div><div id="rows" style="display:grid;gap:10px;width:min(820px,95vw)"></div><button id="rBack">返回</button>`;
+  $P.innerHTML=`<h1 style="font-size:34px;margin:0">🎤 录音与自评</h1><div class="steps"><div><b>1</b>⏺ 录下自己的声音</div><div><b>2</b>🔊→🎤 先听电脑，再听自己</div><div><b>3</b>⭐ 给自己或同学打星</div></div><div id="tot" style="font-size:24px;background:#fff;border:3px solid #ffd43b;border-radius:999px;padding:4px 22px"></div><div id="rows" style="display:grid;gap:10px;width:min(820px,95vw)"></div><button id="rBack">返回</button>`;
   const tot=()=>{$("tot").textContent="我的星星：⭐ "+Object.values(RATE).reduce((a,b)=>a+b,0)+" / "+DATA.length*3};
   DATA.forEach(q=>{const k=key(q),has=!!REC[k],d=document.createElement("div");
     d.style.cssText="display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#fff;border-radius:16px;padding:8px 14px;font-size:24px;text-align:left";
-    d.innerHTML=`<b style="min-width:120px">${q[4]}的${q[0]}</b><button class="sm">${has?"⏺ 重录":"⏺ 录音"}</button><button class="sm pl" style="display:${has?"inline-block":"none"}">▶</button><button class="sm cmp" style="display:${has?"inline-block":"none"}">🔊→🎤 对比听</button><span class="st" style="display:${has?"inline-flex":"none"};align-items:center;font-size:20px">打星：</span><button class="sm">🎯 评分</button><span style="font-size:20px;flex:1;min-width:140px"></span>`;
-    const [a,pl,cmp,st,gr,out]=[...d.children].slice(1);
+    d.innerHTML=`<b style="min-width:130px">${q[4]}的${q[0]}</b><button class="sm">${has?"⏺ 重录":"⏺ 录音"}</button><button class="sm pl" style="display:${has?"inline-block":"none"}">▶</button><button class="sm cmp" style="display:${has?"inline-block":"none"}">🔊→🎤 对比听</button><span class="st" style="display:${has?"inline-flex":"none"};align-items:center;font-size:20px">打星：</span><span style="flex:1 1 100%;font-size:18px;color:#555"></span>`;
+    const [a,pl,cmp,st,out]=[...d.children].slice(1);
     const paint=()=>[...st.querySelectorAll("button")].forEach((b,i)=>b.textContent=i<(RATE[k]||0)?"⭐":"☆");
     for(let n=1;n<=3;n++){const b=document.createElement("button");b.style.cssText="background:none;border:0;box-shadow:none;font-size:30px;padding:0 2px;color:#f59f00;cursor:pointer";b.onclick=()=>{RATE[k]=n;paint();tot()};st.appendChild(b)}
-    paint();a.onclick=()=>recToggle(q,a,out);pl.onclick=()=>playQ(q);cmp.onclick=()=>compare(q);gr.onclick=()=>grade(q,out);
+    paint();a.onclick=()=>recToggle(q,a,out);pl.onclick=()=>playQ(q);cmp.onclick=()=>compare(q);
     $("rows").appendChild(d)});
   tot();$P.classList.remove("hide");$("rBack").onclick=closeP}
 $("bEdit").onclick=openEdit;$("bRec").onclick=openRec;
